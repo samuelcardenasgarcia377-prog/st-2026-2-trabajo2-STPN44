@@ -1,0 +1,496 @@
+---
+title: "Trabajo 2 · STPN44 — Escala, orden de integración, identificación, estimación y validación de modelos ARIMA"
+subtitle: "Series de tiempo univariadas (3009297) · UNAL Medellín · 2026-II"
+author: "Andrés Felipe Cadavid Sanguino y Samuel Cárdenas García"
+date: "29 de noviembre de 2026"
+lang: es
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    embed-resources: true
+    fig-align: center
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+**Código del equipo: STPN44** · Repositorio: `st-2026-2-trabajo2-STPN44` · Todas las cifras de este informe las calcula el código del repositorio (`analisis/correr-todo.R`); el texto solo las lee.
+
+```{r setup}
+knitr::opts_chunk$set(results = "asis")
+raiz <- normalizePath("..")
+if (!file.exists(file.path(raiz, "analisis", "resultados.rds"))) {
+  owd <- setwd(raiz); source("analisis/correr-todo.R"); setwd(owd)
+}
+for (f in sort(list.files(file.path(raiz, "R"), pattern = "\\.R$", full.names = TRUE))) source(f)
+res <- readRDS(file.path(raiz, "analisis", "resultados.rds"))
+S <- function(i) res[[paste0("s", i)]]
+# tabla en formato pipe con coma decimal
+kt <- function(df, cap = NULL, digits = 4) {
+  paste0(paste(knitr::kable(df, format = "pipe", digits = digits, caption = cap, row.names = FALSE,
+                            format.args = list(decimal.mark = ",")), collapse = "\n"), "\n\n")
+}
+fm <- function(x, d = 3) gsub(",", "{,}", fmt(x, d), fixed = TRUE)     # numero para modo matematico
+poli <- function(cf) {
+  if (!length(cf)) return("1")
+  paste0("1", paste0(ifelse(cf >= 0, " - ", " + "), fm(abs(cf), 3), "B",
+                     ifelse(seq_along(cf) > 1, paste0("^{", seq_along(cf), "}"), ""), collapse = ""))
+}
+ecuacion <- function(m) {
+  tb <- m$coef
+  phi <- tb$estimado[grepl("^phi", tb$coef)]; th <- tb$estimado[grepl("^theta", tb$coef)]
+  gz <- if (m$lambda == 0) "\\ln Z_t" else if (m$lambda == 1) "Z_t" else "g(Z_t)"
+  if (m$tendencia) {
+    b0 <- tb$estimado[tb$coef == "beta0"]; b1 <- tb$estimado[tb$coef == "beta1"]
+    sprintf("$$%s=%s%s%s\\,t+W_t,\\qquad (%s)\\,W_t=(%s)\\,a_t,\\qquad \\hat\\sigma_a^2=%s$$",
+            gz, fm(b0, 3), ifelse(b1 >= 0, "+", "-"), fm(abs(b1), 4), poli(phi), poli(th), fm(m$sigma2, 5))
+  } else {
+    th0 <- if (m$constante) paste0(fm(tb$estimado[tb$coef == "theta0"], 4), "+") else ""
+    sprintf("$$(%s)%s\\,%s=%s(%s)\\,a_t,\\qquad \\hat\\sigma_a^2=%s$$",
+            poli(phi), if (m$d == 1) "(1-B)" else "", gz, th0, poli(th), fm(m$sigma2, 5))
+  }
+}
+```
+
+# 2. Las tres series y su contexto
+
+## 2(a) Fichas verificadas con código
+
+```{r ficha}
+fi <- do.call(rbind, lapply(1:3, function(i) cbind(Serie = i, S(i)$ficha)))
+cat(kt(fi, "Fichas de las series (calculadas desde los csv tal como se entregaron).", digits = 3))
+```
+
+## 2(b) Qué mide cada serie y qué rasgo pesa en la decisión
+
+**Serie 1.** Mide, en dólares por contenedor de 40 pies, cuánto más cobra Punta Garza que Bahía Sur (positivo: Punta Garza es más cara). Pesa el *nivel* (la cláusula de la naviera principal se activa si supera 80 dólares cuatro semanas seguidas) y la *persistencia de los choques*: si un salto del diferencial no se corrige solo, la tarifa de Bahía Sur y la propia pueden alejarse indefinidamente.
+
+**Serie 2.** Mide los TEU de transbordo movilizados cada semana. Pesa el *crecimiento por período* y la *incertidumbre proporcional al nivel*: la capacidad se alquila por bloques de cuatro semanas con dos de anticipación, de modo que un error de varios cientos de TEU cuesta 85 dólares por TEU no movido o 60.000 dólares por bloque ocioso.
+
+**Serie 3.** Mide, en metros, la profundidad mínima del canal en la batimetría del primer día de cada mes. Pesa el *nivel* frente al umbral de 13,0 m y la *velocidad de descenso por mes*, que decide cuánto margen queda antes de la restricción y si ese descenso es una tendencia determinista o un recorrido aleatorio.
+
+# 3. Escala y estabilización de la varianza
+
+## 3(a) Gráfico en el tiempo y dispersión frente a nivel
+
+![Serie 1 en el tiempo. n = `r S(1)$ficha$T` observaciones semanales.](../figs/s1-serie.png)
+
+![Serie 2 en el tiempo. n = `r S(2)$ficha$T` observaciones semanales.](../figs/s2-serie.png)
+
+![Serie 3 en el tiempo. n = `r S(3)$ficha$T` observaciones mensuales.](../figs/s3-serie.png)
+
+**Por qué se usa la desviación de la primera diferencia y no la de la serie.** Dentro de un bloque, la desviación de la serie mezcla la dispersión de los choques con el movimiento lento del nivel (tendencia o deriva) dentro del propio bloque, y ese movimiento no es dispersión en el sentido de la transformación. La primera diferencia retira ese movimiento lento y deja una medida de la dispersión de los cambios, que es lo que Box y Cox buscan estabilizar. Los bloques son consecutivos y de igual tamaño (`b` = `r S(1)$bloques$b` en la serie 1, `r S(2)$bloques$b` en la 2 y `r S(3)$bloques$b` en la 3; la serie 1 descarta su primera observación solo para este diagnóstico).
+
+![Serie 1: ln(sd de la primera diferencia) contra ln(nivel medio), `r S(1)$bloques$K` bloques de `r S(1)$bloques$b`.](../figs/s1-sd-nivel.png)
+
+![Serie 2: ln(sd de la primera diferencia) contra ln(nivel medio), `r S(2)$bloques$K` bloques de `r S(2)$bloques$b`.](../figs/s2-sd-nivel.png)
+
+![Serie 3: ln(sd de la primera diferencia) contra ln(nivel medio), `r S(3)$bloques$K` bloques de `r S(3)$bloques$b`.](../figs/s3-sd-nivel.png)
+
+```{r pend}
+pe <- do.call(rbind, lapply(1:3, function(i) { b <- S(i)$bloques
+  data.frame(Serie = i, Bloques = b$K, Pendiente = b$pendiente, EE = b$ee, Lambda_implicito = b$lambda_impl) }))
+cat(kt(pe, "Pendiente log-log y lambda implícito = 1 − pendiente."))
+```
+
+*Lectura.* En la **serie 1** la pendiente es `r fmt(S(1)$bloques$pendiente, 2)` (ee `r fmt(S(1)$bloques$ee, 2)`): la dispersión de los cambios semanales no crece con el nivel y $\lambda\approx$ `r fmt(S(1)$bloques$lambda_impl, 2)` es compatible con 1 (sin transformación). En la **serie 2** la pendiente es `r fmt(S(2)$bloques$pendiente, 2)` (ee `r fmt(S(2)$bloques$ee, 2)`): la desviación crece casi proporcionalmente al nivel, lo que corresponde a $\lambda$ cercano a 0 (logaritmo). En la **serie 3** el nivel medio de los bloques casi no varía (el coeficiente de variación de la serie es de apenas unos pocos puntos porcentuales), la pendiente `r fmt(S(3)$bloques$pendiente, 2)` tiene un error estándar de `r fmt(S(3)$bloques$ee, 2)` y el diagnóstico no es informativo; se apoya en la verosimilitud (3b).
+
+## 3(b) Perfil de log-verosimilitud de $\lambda$ con jacobiano
+
+El perfil es $\ell(\lambda)=\ell_{\text{ARIMA}}\big(g_\lambda(Z)\big)+(\lambda-1)\sum_t\ln Z_t$, donde $\ell_{\text{ARIMA}}$ es la log-verosimilitud exacta de `arima(..., method = "ML")` sobre la serie transformada. El intervalo del 95 % reúne los $\lambda$ con $\ell(\lambda)\ge\ell(\hat\lambda)-\tfrac12\chi^2_{0{,}95;1}$.
+
+**Serie 1 (valores nulos o negativos).** El mínimo de la serie es `r fmt(S(1)$ficha$Minimo, 2)` dólares: hay semanas en que Punta Garza es *más barata* que Bahía Sur. La familia de Box y Cox exige $Z_t>0$ (el logaritmo y la potencia no existen para valores negativos) y el jacobiano $\sum\ln Z_t$ no está definido, de modo que **no se aplica**. Sumar una constante $c$ para volverla positiva volvería arbitrario el resultado, porque $\hat\lambda$ depende de $c$ y los 0 dólares de diferencial (paridad con Bahía Sur) dejarían de ser el origen con significado. Como además el diagnóstico de bloques (3a) no ve relación dispersión–nivel, **se decide $\lambda=1$** (sin transformación).
+
+```{r perfiles}
+filas <- list()
+for (i in 2:3) {
+  pf <- S(i)$perfil
+  filas[[length(filas) + 1]] <- data.frame(Serie = i, Modelo = sprintf("ARIMA(%d,%d,%d)%s", pf$orden[1], pf$orden[2], pf$orden[3], ifelse(pf$tendencia, " + recta", "")),
+    Lambda_hat = pf$lambda_hat, IC_inf = pf$ic[["inf"]], IC_sup = pf$ic[["sup"]], Elegido = S(i)$cfg$lambda)
+}
+cat(kt(do.call(rbind, filas), "Perfil de lambda: máximo, intervalo del 95 % (NA = fuera de la rejilla [−2, 3]) y valor elegido."))
+```
+
+![Serie 2: perfil de $\lambda$ con jacobiano.](../figs/s2-perfil-lambda.png)
+
+![Serie 3: perfil de $\lambda$ con jacobiano.](../figs/s3-perfil-lambda.png)
+
+**Serie 2.** La verosimilitud se calculó con un ARIMA(0,1,1) sin constante, porque la serie es integrada (sección 4) y la ACF de su primera diferencia se corta tras el primer rezago (sección 5); el máximo cae en $\hat\lambda=$ `r fmt(S(2)$perfil$lambda_hat, 2)` y el intervalo del 95 % es [`r fmt(S(2)$perfil$ic[["inf"]], 2)`; `r fmt(S(2)$perfil$ic[["sup"]], 2)`]. Se elige **$\lambda=0$ (logaritmo)**: está dentro del intervalo, es el valor redondeado más cercano al máximo y da la interpretación porcentual de 3(c). La elección no depende del modelo del perfil:
+
+```{r rob2}
+cat(kt(S(2)$robustez, "Serie 2: $\\hat\\lambda$ con otros modelos para la verosimilitud."))
+```
+
+**Sensibilidad al jacobiano (serie 2).** Con $d=1$, `arima()` maximiza la verosimilitud de la serie *diferenciada*, que no contiene a $Z_1$. El jacobiano $(\lambda-1)\sum\ln Z_t$ puede sumarse sobre las $n$ observaciones (la convención del perfil de arriba) o solo sobre las $n-1$ que entran en la verosimilitud; se reportan las dos.
+
+```{r jac2}
+p1 <- S(2)$perfil; p2 <- S(2)$perfil_n1
+cat(kt(data.frame(Jacobiano = c("n términos (t = 1, …, n), el usado", "n − 1 términos (t = 2, …, n)"),
+                  Lambda_hat = c(p1$lambda_hat, p2$lambda_hat),
+                  IC_inf = c(p1$ic[["inf"]], p2$ic[["inf"]]), IC_sup = c(p1$ic[["sup"]], p2$ic[["sup"]])),
+       "Serie 2: sensibilidad de lambda_hat al número de términos del jacobiano (ARIMA(0,1,1))."))
+```
+
+`r if (is.na(p2$ic[["sup"]]) || p2$ic[["sup"]] >= 0) "Con la segunda convención el máximo se desplaza hacia valores más negativos, pero λ = 0 sigue dentro del intervalo (en su borde o por encima de él): la elección del logaritmo no cambia, y queda respaldada además por la pendiente cercana a 1 de 3(a) y por la interpretación porcentual de 3(c)." else "Con la segunda convención λ = 0 queda fuera del intervalo; la elección del logaritmo se sostiene entonces en la pendiente cercana a 1 de 3(a) y en la interpretación porcentual de 3(c), y se declara como una limitación de la evidencia de la verosimilitud."`
+
+
+**Serie 3.** La verosimilitud se calculó con el modelo *recta + AR(1)* (ARIMA(1,0,0) con tendencia), porque la prueba de Dickey y Fuller con tendencia (sección 4) muestra que la serie es estacionaria alrededor de una recta. Calcular el perfil con un modelo con una diferencia sería incoherente con esa conclusión y distorsiona la verosimilitud. El máximo está en $\hat\lambda=$ `r fmt(S(3)$perfil$lambda_hat, 2)`, pero el perfil es casi plano (el intervalo del 95 % es [`r fmt(S(3)$perfil$ic[["inf"]], 2)`; `r fmt(S(3)$perfil$ic[["sup"]], 2)`], con NA indicando que el límite sale de la rejilla): la serie varía entre `r fmt(S(3)$ficha$Minimo, 2)` y `r fmt(S(3)$ficha$Maximo, 2)` m, y en un rango tan estrecho las transformaciones de la familia son casi lineales y los datos no pueden distinguirlas. Se elige **$\lambda=1$ (sin transformación)**, que está dentro del intervalo y conserva la unidad en metros.
+
+```{r rob3}
+cat(kt(S(3)$robustez, "Serie 3: $\\hat\\lambda$ con otros modelos (recta + ARMA) para la verosimilitud."))
+```
+
+## 3(c) Qué representan $g(Z_t)$ y su primera diferencia
+
+- **Serie 1** ($g=Z$): $Z_t$ es el diferencial de tarifa en dólares por contenedor; $\nabla Z_t$ es el cambio semanal del diferencial, en dólares por contenedor por semana (positivo: Punta Garza se encarece frente a Bahía Sur).
+- **Serie 2** ($g=\ln Z$): $\ln Z_t$ es el logaritmo de los TEU semanales; $\nabla\ln Z_t$ es la tasa de crecimiento semanal continua y **$100\,\nabla\ln Z_t$ aproxima el porcentaje de variación semanal de los TEU** de transbordo.
+- **Serie 3** ($g=Z$): $Z_t$ es la profundidad mínima en metros; $\nabla Z_t$ sería el cambio mensual en metros, pero la serie no se diferencia: la pendiente $\beta_1$ de la recta es el cambio mensual medio de la profundidad, en metros por mes, y $W_t$ es la desviación de la profundidad respecto de esa recta, en metros.
+
+# 4. Orden de integración
+
+Todo se hace sobre $g(Z_t)$ de la sección 3 ($Z_t$ en las series 1 y 3; $\ln Z_t$ en la 2).
+
+## 4(a) Varianzas, $r_1$ y ACF por número de diferencias
+
+```{r varz}
+vz <- do.call(rbind, lapply(1:3, function(i) cbind(Serie = i, S(i)$varianzas)))
+names(vz) <- c("Serie", "Diferencias d", "n", "Varianza muestral", "r1")
+cat(kt(vz, "Varianza muestral y r1 de g(Z), ∇g(Z) y ∇²g(Z).", digits = 5))
+```
+
+![Serie 1: ACF muestral de $g(Z)$, $\nabla g(Z)$ y $\nabla^2 g(Z)$ (bandas ±1,96/√n).](../figs/s1-acf-diferencias.png)
+
+![Serie 2: ACF muestral de $\ln Z$, $\nabla\ln Z$ y $\nabla^2\ln Z$.](../figs/s2-acf-diferencias.png)
+
+![Serie 3: ACF muestral de $Z$, $\nabla Z$ y $\nabla^2 Z$.](../figs/s3-acf-diferencias.png)
+
+*Lectura.* En las tres series la ACF de $g(Z_t)$ decae muy lentamente con $r_1$ cercano a 1 (`r fmt(S(1)$varianzas$r1[1], 3)`, `r fmt(S(2)$varianzas$r1[1], 3)` y `r fmt(S(3)$varianzas$r1[1], 3)`), la forma de una serie no estacionaria en media. La regla de la varianza mínima apunta a $d=1$ en las tres: la varianza cae de `r fmt(S(1)$varianzas$varianza[1], 2)` a `r fmt(S(1)$varianzas$varianza[2], 2)` (serie 1), de `r fmt(S(2)$varianzas$varianza[1], 4)` a `r fmt(S(2)$varianzas$varianza[2], 5)` (serie 2) y de `r fmt(S(3)$varianzas$varianza[1], 3)` a `r fmt(S(3)$varianzas$varianza[2], 5)` (serie 3) al diferenciar una vez, y *sube* al diferenciar por segunda vez. **Una segunda diferencia sería excesiva**: la varianza vuelve a subir al diferenciar por segunda vez (se multiplica por `r fmt(S(1)$varianzas$varianza[3] / S(1)$varianzas$varianza[2], 2)`, `r fmt(S(2)$varianzas$varianza[3] / S(2)$varianzas$varianza[2], 2)` y `r fmt(S(3)$varianzas$varianza[3] / S(3)$varianzas$varianza[2], 2)` en las series 1, 2 y 3). Además, $r_1$ de $\nabla^2 g$ es `r fmt(S(1)$varianzas$r1[3], 2)`, `r fmt(S(2)$varianzas$r1[3], 2)` y `r fmt(S(3)$varianzas$r1[3], 2)`: en las series 2 y 3 es cercano o menor que $-0{,}5$, la huella de un promedio móvil no invertible creado por diferenciar de más (la diferencia de un ruido blanco tiene $r_1=-0{,}5$); en la serie 1 el valor es menos extremo y la señal que decide es el aumento de la varianza, que además confirman las pruebas de 4(b) y las raíces de 7(a). La regla de la varianza mínima y la ACF de la serie 3 sugieren $d=1$, pero lo dirá la prueba de Dickey y Fuller con tendencia: una serie estacionaria alrededor de una recta también tiene ACF lenta y se vuelve menos variable al diferenciarla (ver 4c).
+
+## 4(b) Pruebas de Dickey y Fuller aumentadas (estrategia secuencial)
+
+**Especificación determinista sobre $g(Z_t)$ (justificada con el gráfico).** *Serie 1:* el diferencial sube, baja y vuelve a subir sin una pendiente sostenida y oscila alrededor de un nivel no nulo, de modo que se incluye constante sin tendencia ($\tau_\mu$); se corre también con constante y tendencia como robustez. *Serie 2:* $\ln Z_t$ crece de forma sostenida (de unos 500 a más de 1.000 TEU), de modo que se incluye constante y tendencia ($\tau_\tau$); la prueba con solo constante es la robustez. *Serie 3:* la profundidad desciende de forma sostenida, así que se incluye constante y tendencia. **Rezagos:** se elige $k$ minimizando el AIC entre $0$ y el máximo de Schwert $\lfloor12(n/100)^{1/4}\rfloor$ en una muestra común (para que los AIC sean comparables); la decisión se contrasta con $k=0,\dots,8$ más abajo. Las primeras diferencias se prueban con constante (la especificación que no supone deriva nula), y la segunda, sin ella.
+
+```{r adf1}
+lec <- list(
+  s1 = list(
+    n1 = c("la serie tiene una raíz unitaria: los choques al diferencial no se corrigen solos, el nivel se comporta como un recorrido aleatorio.",
+           "el diferencial es estacionario alrededor de una media constante."),
+    n2 = c("la serie es estacionaria alrededor de una recta.",
+           "tampoco con tendencia hay evidencia contra la raíz unitaria; la tendencia determinista no explica el movimiento de la serie."),
+    d1 = c("la primera diferencia es estacionaria: la serie es integrada de orden 1.", "la primera diferencia aún tendría raíz unitaria; habría que diferenciar otra vez.")),
+  s2 = list(
+    n1 = c("$\\ln Z_t$ es estacionaria alrededor de una recta.",
+           "aun con tendencia incluida no se descarta la raíz unitaria: el crecimiento de los TEU no es una recta determinista más ruido estacionario."),
+    n2 = c("la serie es estacionaria alrededor de una media constante.",
+           "con solo constante tampoco se rechaza la raíz unitaria, igual que con tendencia."),
+    d1 = c("la tasa de crecimiento semanal es estacionaria: $\\ln Z_t$ es integrada de orden 1.", "la primera diferencia aún tendría raíz unitaria.")),
+  s3 = list(
+    n1 = c("la profundidad es estacionaria alrededor de una recta: no hay raíz unitaria, y los choques se disipan alrededor de la recta de descenso.",
+           "no se descarta la raíz unitaria con tendencia incluida."),
+    n2 = c("estacionaria alrededor de una media constante (sin recta).",
+           "con solo constante no se rechaza, como corresponde a una serie con tendencia que no se modela: la prueba sin tendencia pierde potencia y por eso no es la especificación que justifica el gráfico."),
+    d1 = c("la primera diferencia es estacionaria, lo cual no es informativo sobre $d$: una serie estacionaria alrededor de una recta también tiene primera diferencia estacionaria (ver 4c).",
+           "la primera diferencia aún tendría raíz unitaria.")))
+for (i in 1:3) {
+  a <- S(i)$adf; l <- lec[[paste0("s", i)]]
+  cat(sprintf("\n### Serie %d\n\n", i))
+  cat(texto_adf(a$nivel, "$g(Z_t)$ con la especificación elegida", sprintf("serie %d", i), l$n1[1], l$n1[2]))
+  cat(texto_adf(a$nivel_alt, "$g(Z_t)$, especificación alternativa (robustez)", sprintf("serie %d", i), l$n2[1], l$n2[2]))
+  cat(texto_adf(a$d1, "$\\nabla g(Z_t)$", sprintf("serie %d", i), l$d1[1], l$d1[2]))
+  if (i < 3) cat(texto_adf(a$d2, "$\\nabla^2 g(Z_t)$ (comprobación de que no hace falta una segunda diferencia)", sprintf("serie %d", i),
+                           "la segunda diferencia también es estacionaria (como siempre ocurre al diferenciar de más), de modo que la prueba no obliga a un segundo paso: la primera ya fue suficiente.",
+                           "la segunda diferencia aún tendría raíz unitaria."))
+}
+```
+
+```{r adfsens}
+sens <- do.call(rbind, lapply(1:3, function(i) cbind(Serie = i, Especificacion = S(i)$cfg$spec_nivel, S(i)$adf_sens)))
+names(sens) <- c("Serie", "Especificación", "Rezagos k", "tau", "Crítico 5 %", "Rechaza H0")
+cat(kt(sens, "Sensibilidad de la prueba sobre g(Z) al número de rezagos k.", digits = 3))
+rz <- do.call(rbind, lapply(1:3, function(i) data.frame(Serie = i, Nivel = S(i)$adf$nivel$k, Primera_diferencia = S(i)$adf$d1$k)))
+cat(kt(rz, "Rezagos elegidos por AIC (muestra común, k máximo de Schwert).", digits = 0))
+```
+
+*Lectura de la secuencia.* Las **series 1 y 2** no rechazan la raíz unitaria en ninguna especificación ni con ningún número de rezagos de la tabla de sensibilidad, y sus primeras diferencias sí la rechazan: son integradas de orden 1 ($d=1$). La **serie 3** rechaza la raíz unitaria con constante y tendencia para todos los rezagos de la tabla (hasta donde llega la sensibilidad), de modo que es estacionaria alrededor de una recta.
+
+## 4(c) Decisión sobre el número de diferencias
+
+**Series 1 y 2: $d=1$.** La evidencia no respalda una recta determinista (las pruebas con tendencia no rechazaron) ni exige una segunda diferencia (4a y 4b). Un choque sobre estas series es *permanente*: el nivel nuevo es el punto de partida del recorrido siguiente.
+
+**Serie 3: estacionaria alrededor de una recta ($d=0$ con recta).** *Cómo se quita la recta:* se estima $g(Z_t)=\beta_0+\beta_1t+W_t$ (en la sección 6 conjuntamente con el ARMA por máxima verosimilitud; para la identificación se usa el residuo de mínimos cuadrados), y $W_t$ es la serie estacionaria. *Qué le pasa a la serie si se diferencia:* $\nabla Z_t=\beta_1+\nabla W_t$ queda con media constante $\beta_1$, pero $\nabla W_t=(1-B)W_t$ introduce un factor $(1-B)$ en el promedio móvil que no se puede cancelar: el modelo para $\nabla Z_t$ resulta no invertible. Se comprobó ajustando un ARIMA(1,1,1) con constante a la serie 3:
+
+```{r sobrediff}
+sd3 <- S(3)$sobrediff
+cat(kt(sd3$coef, "Serie 3 diferenciada: ARIMA(1,1,1) con constante (convención del curso)."))
+cat(kt(raices_modelo(sd3), "Raíces del ARIMA(1,1,1) ajustado a la serie 3 diferenciada.", digits = 4))
+```
+
+Un módulo de la raíz de $\hat\theta(B)$ igual o muy cercano a 1 es la huella de una diferencia de más. *Efecto de un choque.* Con la recta, $W_t$ es un AR(1) estacionario y un choque se disipa geométricamente (la fracción que queda tras $h$ meses es $\hat\phi^{h}$): la profundidad vuelve a la recta de descenso. Con la diferencia, el modelo implica un recorrido aleatorio con deriva: un choque desplaza la profundidad para siempre y la incertidumbre crece sin cota con el horizonte. Las dos opciones dicen cosas opuestas sobre la persistencia de los choques; la evidencia (4b) respalda la primera.
+
+## 4(d) La constante $\theta_0$ en las series diferenciadas
+
+```{r th0}
+for (i in 1:2) {
+  th <- S(i)$theta0
+  unidad <- if (i == 1) "dólares por contenedor por semana" else "unidades de ln TEU por semana; 100 veces es el % semanal"
+  lec_sig <- if (i == 1) "el diferencial tiene una deriva semanal distinta de cero." else "los TEU crecen en promedio a una tasa semanal distinta de cero."
+  lec_no <- if (i == 1) "no hay evidencia de deriva: el diferencial cambia en promedio 0 dólares por semana y el modelo se ajusta **sin constante** ($\\theta_0=0$); la media muestral positiva es compatible con ruido." else
+    "no hay evidencia de que la tasa media de crecimiento semanal sea distinta de cero: el modelo se ajusta **sin constante** ($\\theta_0=0$); la media muestral es compatible con ruido."
+  cat(sprintf("\n### Serie %d\n\n", i))
+  cat(texto_theta0(th, sprintf("serie %d", i), unidad, lec_sig, lec_no))
+}
+cat("\n### Serie 3\n\nNo se diferencia; el papel de la constante lo cumple la pendiente $\\beta_1$ de la recta, cuya significancia se prueba en la sección 6 con la matriz de covarianzas de la máxima verosimilitud.\n\n")
+```
+
+*Lectura de $\theta_0$ en la unidad del problema.* En la serie 1, $\hat\theta_0=$ `r fmt(S(1)$theta0$media, 3)` dólares por semana ($\approx$ `r fmt(S(1)$theta0$media * 52, 1)` dólares al año si fuera real, pero no es distinguible de cero); en la serie 2, $100\hat\theta_0=$ `r fmt(100 * S(2)$theta0$media, 2)` % por semana ($\approx$ `r fmt(100 * S(2)$theta0$media * 52, 0)` % al año, tampoco distinguible de cero con esta muestra).
+
+# 5. Identificación
+
+$W_t$ es $\nabla Z_t$ (serie 1), $\nabla\ln Z_t$ (serie 2) y el residuo de la recta de $Z_t$ (serie 3). Se usan $m=$ `r S(1)$cfg$m_acf`, `r S(2)$cfg$m_acf` y `r S(3)$cfg$m_acf` rezagos: alrededor de $n/8$ para las semanales (se cubre medio año) y dos años para la mensual; más allá, las autocorrelaciones muestrales son pocas y se esperan falsos positivos (1 de cada 20 rezagos supera una banda del 95 % sin que haya estructura). **Bandas:** en la ACF, las de Bartlett $\pm1{,}96\sqrt{(1+2\sum_{j<k}r_j^2)/n}$, que responden a "¿se corta después del rezago $q$?"; la banda de ruido blanco $\pm1{,}96/\sqrt n$ se dibuja punteada. En la PACF, $\pm1{,}96/\sqrt n$, que responde a "¿se corta después del rezago $p$?".
+
+## 5(a) ACF, PACF y EACF muestrales de $W_t$
+
+![Serie 1: ACF y PACF de $\nabla Z_t$, n = `r S(1)$eacf$n`.](../figs/s1-acf-pacf-w.png)
+
+![Serie 2: ACF y PACF de $\nabla\ln Z_t$, n = `r S(2)$eacf$n`.](../figs/s2-acf-pacf-w.png)
+
+![Serie 3: ACF y PACF del residuo de la recta, n = `r S(3)$eacf$n`.](../figs/s3-acf-pacf-w.png)
+
+```{r acfsig}
+for (i in 1:3) {
+  tb <- S(i)$acf_tabla
+  cat(sprintf("- **Serie %d.** Rezagos fuera de la banda de Bartlett en la ACF: %s. Rezagos fuera de ±1,96/√n en la PACF: %s.\n", i,
+              ifelse(any(tb$sig_ACF), paste(tb$rezago[tb$sig_ACF], collapse = ", "), "ninguno"),
+              ifelse(any(tb$sig_PACF), paste(tb$rezago[tb$sig_PACF], collapse = ", "), "ninguno")))
+}
+cat("\n")
+```
+
+```{r eacf}
+for (i in 1:3) {
+  e <- S(i)$eacf
+  M <- noquote(e$simbolos)
+  df <- data.frame(AR = rownames(e$simbolos), e$simbolos, check.names = FALSE, row.names = NULL)
+  cat(kt(df, sprintf("Serie %d: tabla EACF (x: |r| > 2/√(n−k−j); o: dentro de la banda). Filas = orden AR, columnas = orden MA.", i), digits = 0))
+}
+```
+
+*Lectura.* **Serie 1:** en la EACF la fila AR0 tiene "x" en los dos primeros rezagos y luego "o": un vértice en (0,2), el patrón de un MA(2); la fila AR1 ya es casi toda "o", de modo que la EACF con $n=165$ tiene poca potencia para descartar un ARMA(1,1) o un AR(1) y los apoya cualquiera dentro del ruido. La ACF tiene dos rezagos significativos (1 y 2, con signos opuestos) y la PACF, tres (1, 2 y 3); los rezagos aislados altos de la ACF se atribuyen al azar de mirar `r S(1)$cfg$m_acf` rezagos a la vez. **Serie 2:** la ACF tiene un único rezago significativo (el 1, negativo) y la EACF, un vértice en (0,1); como el PACF cae ya en el rezago 2 y la fila AR1 de la EACF es toda "o", el AR(1) y el MA(1) son prácticamente indistinguibles con esta información (un MA(1) con $\theta_1=0{,}3$ tiene una PACF que decae como $-0{,}27,-0{,}08,\dots$, casi imperceptible con $n=207$). **Serie 3:** la PACF tiene un único rezago significativo (el 1) mientras la ACF decae gradualmente en forma de ondas amortiguadas, y la EACF muestra un vértice limpio en (1,0): un AR(1).
+
+## 5(b) Candidatos y órdenes descartados
+
+**Formas teóricas.** AR($p$): ACF que decae (geométrica u ondulada), PACF que se corta tras el rezago $p$, EACF con vértice en ($p$,0). MA($q$): ACF que se corta tras $q$, PACF que decae, EACF con vértice en (0,$q$). ARMA($p,q$): ACF y PACF decaen sin cortarse, EACF con vértice en ($p,q$).
+
+**Serie 1 — candidatos: ARIMA(0,1,2), ARIMA(3,1,0) y ARIMA(1,1,1).** El MA(2) es el candidato principal: ACF con dos rezagos significativos de signo opuesto que luego se anulan (corte tras 2) y vértice (0,2) en la EACF. El AR(3) defiende la lectura de la PACF (tres rezagos significativos y cierto decaimiento en la ACF) y el ARMA(1,1) es la explicación más parsimoniosa de una ACF y una PACF que ninguna de las dos se corta con nitidez. *Órdenes descartados:* el AR(1) y el MA(1) solos, porque la ACF y la PACF tienen más de un rezago significativo (y sus residuos fallan Ljung–Box, ver 7f); órdenes mayores (MA(3), AR(4), ARMA(2,1), ARMA(1,2)) quedan abiertos por la evidencia pero se descartan por parsimonia y porque el sobreajuste de la sección 7e no encuentra el coeficiente adicional significativo.
+
+**Serie 2 — candidatos: ARIMA(1,1,0), ARIMA(0,1,1) y ARIMA(1,1,1).** Un único rezago significativo y negativo en la ACF y en la PACF: se corta tras el rezago 1 (MA(1)) o decae rápido y casi no se ve (AR(1)). El ARMA(1,1) cubre la posibilidad de que ambos coeficientes importen, aunque la EACF no lo pide. *Descartados:* órdenes de dos o más coeficientes AR o MA, porque no hay rezagos significativos más allá del primero (sobreajuste en 7e).
+
+**Serie 3 — candidatos: AR(1), AR(2) y ARMA(1,1), todos con recta.** La PACF se corta tras el rezago 1, la ACF decae y la EACF tiene vértice en (1,0): AR(1). Se agregan el AR(2) y el ARMA(1,1) como los vecinos naturales del vértice. *Descartado:* el MA(1) solo, porque no reproduce una ACF que decae en forma de ondas con el rezago 4 aún positivo (su residuo falla Ljung–Box); y los órdenes mayores por parsimonia (7e).
+
+# 6. Estimación y selección
+
+**Convención de signos.** `arima()` escribe la parte de promedio móvil como $(1+\text{ma}_1B+\cdots)a_t$; el curso la escribe $\theta(B)=1-\theta_1B-\cdots$. Por eso $\theta_i=-\text{ma}_i$, y las tablas de abajo ya están en la convención del curso (el intervalo del 95 % de $\theta_i$ también se invierte). Los coeficientes AR no cambian de signo. Los errores estándar salen del hessiano de la verosimilitud exacta.
+
+## 6(a) Máxima verosimilitud exacta de cada candidato
+
+```{r est}
+for (i in 1:3) {
+  cat(sprintf("\n### Serie %d\n\n", i))
+  for (m in S(i)$modelos) {
+    cat(kt(m$coef, sprintf("Serie %d, %s, ML exacta (σ̂² = %s; log-verosimilitud = %s).", i, m$nombre, fmt(m$sigma2, 5), fmt(m$loglik, 2))))
+    cat(ecuacion(m), "\n\n")
+  }
+}
+```
+
+## 6(b) Máxima verosimilitud condicional frente a exacta (modelo elegido)
+
+```{r css}
+for (i in 1:3) {
+  e <- S(i)$elegido; c1 <- S(i)$elegido_css
+  df <- data.frame(Coeficiente = e$coef$coef, ML_exacta = e$coef$estimado, EE_ML = e$coef$ee,
+                   CSS = c1$coef$estimado, EE_CSS = c1$coef$ee, Dif_abs = abs(e$coef$estimado - c1$coef$estimado))
+  cat(kt(df, sprintf("Serie %d, %s: estimación exacta y condicional (σ̂² exacta = %s; σ̂² CSS = %s).", i, e$nombre, fmt(e$sigma2, 5), fmt(c1$sigma2, 5))))
+}
+```
+
+*Lectura.* La verosimilitud condicional trata como fijas las primeras $p$ observaciones (y los residuos previos a ellas como cero) y omite el término $\tfrac12\ln|\Sigma|$ de la exacta; la diferencia entre las dos estimaciones es una corrección de orden $1/n$ y se hace pequeña cuando la serie es larga (aquí $n_W$ = `r S(1)$eacf$n`, `r S(2)$eacf$n` y `r S(3)$eacf$n`) y las raíces están lejos del círculo unitario. Es lo que muestran las diferencias absolutas de la tabla. Si hubiera una raíz cercana a 1 (un MA con módulo próximo a 1, por ejemplo) las dos se separarían, porque la exacta es la que "ve" la no invertibilidad y la condicional no.
+
+## 6(c) Comparación por AIC y SBC (regla del curso)
+
+Todos los candidatos de cada serie tienen el mismo número de diferencias, la misma especificación determinista y una muestra común de $N$ residuos que arranca en el mismo $t$ (el que exige el mayor $p$ del conjunto): $\hat\sigma_a^2=S^*/N$, $\text{AIC}=N\ln\hat\sigma_a^2+2M$, $\text{SBC}=N\ln\hat\sigma_a^2+M\ln N$, con $M$ el número de parámetros sin contar $\sigma_a^2$ (la recta suma 2). Se muestran también `AIC()` y `BIC()` de R, que en todos los casos corresponden a estimaciones por ML exacta, solo como referencia.
+
+```{r crit}
+for (i in 1:3) {
+  cr <- S(i)$criterios
+  names(cr) <- c("Modelo", "M", "N", "S*", "σ²_a", "AIC curso", "SBC curso", "AIC() R", "BIC() R")
+  cat(kt(cr, sprintf("Serie %d: criterios de información sobre muestra común.", i), digits = 4))
+}
+```
+
+```{r critlec}
+for (i in 1:3) {
+  cr <- S(i)$criterios
+  a <- cr$modelo[which.min(cr$AIC_curso)]; s <- cr$modelo[which.min(cr$SBC_curso)]
+  cat(sprintf("- **Serie %d.** El AIC mínimo es de %s y el SBC mínimo es de %s%s. Modelo elegido: **%s**.\n", i, a, s,
+              ifelse(a == s, " (los dos criterios coinciden)", " (los criterios discrepan)"), S(i)$cfg$elegido))
+}
+cat("\n")
+```
+
+*Justificación.* **Serie 1:** el MA(2) tiene el menor AIC y el menor SBC; el ARMA(1,1) queda a menos de una unidad de AIC (indistinguible), pero sus residuos *no* pasan Ljung–Box (7f), y el AR(3) paga un coeficiente más sin mejorar $\hat\sigma^2$; se elige el ARIMA(0,1,2). **Serie 2:** el AR(1) y el MA(1) tienen la misma parte determinista, el mismo número de parámetros y diferencias de criterio menores a una unidad, de modo que son estadísticamente equivalentes; se elige el ARIMA(1,1,0) por tener el menor AIC y SBC, y porque el ARMA(1,1) cuesta un parámetro y empeora el SBC. **Serie 3:** el AR(1) con recta tiene el menor AIC y SBC por un margen de aproximadamente 2 unidades de AIC y más de 4 de SBC sobre el AR(2) y el ARMA(1,1), que agregan un coeficiente no significativo (7e). Como en las tres series los dos criterios coinciden, no hace falta arbitrar entre ellos.
+
+## 6(d) Selección automática como contraste
+
+```{r auto}
+fil <- list()
+for (i in 1:3) {
+  a <- S(i)$auto
+  fil[[length(fil) + 1]] <- data.frame(Serie = i, Contraste = "auto.arima(g, seasonal = FALSE, stepwise = FALSE, approximation = FALSE, ic = 'aicc')",
+    Propuesta = if (!is.null(a$error)) paste("error:", a$error) else sprintf("ARIMA(%d,%d,%d)%s", a$orden[["p"]], a$orden[["d"]], a$orden[["q"]], ifelse(a$drift, " con deriva/constante", "")),
+    Elegido = S(i)$cfg$elegido)
+}
+cat(kt(do.call(rbind, fil), "Contraste con auto.arima() (después de la identificación propia)."))
+ax <- S(3)$auto_xreg
+cat("\nSerie 3 con la recta como regresor (`xreg = t`): ", if (!is.null(ax$error)) paste("error:", ax$error) else
+    sprintf("ARIMA(%d,%d,%d) + recta.", ax$orden[["p"]], ax$orden[["d"]], ax$orden[["q"]]), "\n\n")
+```
+
+*Explicación de las diferencias.* `auto.arima()` decide el número de diferencias con la prueba **KPSS** (hipótesis nula: la serie es estacionaria alrededor de una *constante*; con `test = "kpss"` por defecto) y no con Dickey y Fuller, y compara los órdenes por **AICc** (con búsqueda exhaustiva, `stepwise = FALSE`). Nuestra decisión usó Dickey y Fuller (nula: raíz unitaria) con la especificación determinista que sugiere el gráfico y la comparación de órdenes por AIC y SBC en muestra común. Para las series 1 y 2 una discrepancia en el orden ARMA se explicaría por el AICc (que penaliza menos que el SBC para estos tamaños) y por las diferencias de centésimas entre candidatos casi equivalentes. Para la serie 3, la KPSS sin regresores contrasta estacionariedad *en nivel* y, ante una serie que desciende de forma sostenida, la rechaza y manda a diferenciar, con lo cual la función suele proponer una diferencia con deriva: es la sobrediferenciación que 4(c) descarta. Cuando se le entrega la recta como regresor (`xreg = t`), la función ve la tendencia determinista y la propuesta se parece al modelo elegido (ver la línea anterior). El contraste confirma que la identificación propia, con la prueba y la especificación adecuadas, es la que corrige a la selección automática.
+
+# 7. Validación del modelo elegido
+
+## 7(a) Raíces de $\hat\phi(B)$ y $\hat\theta(B)$
+
+```{r raices}
+for (i in 1:3) {
+  rr <- S(i)$raices
+  cat(kt(rr, sprintf("Serie %d, %s: raíces (convención del curso) y módulo.", i, S(i)$cfg$elegido), digits = 4))
+}
+```
+
+*Lectura.* Una raíz con módulo mayor que 1 indica un proceso estacionario (en $\phi$) o invertible (en $\theta$). **Serie 1:** el ARIMA(0,1,2) no tiene parte AR y las dos raíces de $\hat\theta(B)$ están fuera del círculo unitario (invertible); ninguna está pegada a 1 (no hay huella de sobrediferencia) y, al haber un solo polinomio, no hay factores comunes que cancelar. **Serie 2:** la raíz de $\hat\phi(B)$ está bien fuera del círculo (estacionaria en la primera diferencia) y lejos de 1 (no hay evidencia de una diferencia de menos); sin parte MA no hay factores comunes. **Serie 3:** la raíz de $\hat\phi(B)$ es $1/\hat\phi\approx$ `r fmt(1 / S(3)$elegido$coef$estimado[1], 2)`, fuera del círculo y moderadamente lejos de 1: la persistencia es alta pero la serie es estacionaria alrededor de la recta, como dijo 4(b).
+
+## 7(b) Pruebas t del último coeficiente de cada parte y matriz de correlaciones
+
+```{r tcoef}
+for (i in 1:3) {
+  cat(sprintf("\n### Serie %d (%s)\n\n", i, S(i)$cfg$elegido))
+  if (!is.null(S(i)$t_ar)) {
+    p <- S(i)$elegido$p
+    cat(texto_t(sprintf("Prueba t de $\\phi_%d$ (último coeficiente autorregresivo)", p), sprintf("\\phi_%d", p), S(i)$t_ar,
+                lectura_sig = sprintf("el último coeficiente AR es necesario: el modelo no se puede reducir a un AR de orden %d.", p - 1),
+                lectura_nosig = "el último coeficiente AR no es significativo; el modelo podría reducirse.",
+                nota_dist = sprintf(" (gl = %d residuos − %d parámetros)", length(S(i)$elegido$res_w), S(i)$elegido$M)))
+  }
+  if (!is.null(S(i)$t_ma)) {
+    q <- S(i)$elegido$q
+    cat(texto_t(sprintf("Prueba t de $\\theta_%d$ (último coeficiente de promedio móvil)", q), sprintf("\\theta_%d", q), S(i)$t_ma,
+                lectura_sig = sprintf("el último coeficiente MA es necesario: el modelo no se puede reducir a un MA de orden %d.", q - 1),
+                lectura_nosig = "el último coeficiente MA no es significativo; el modelo podría reducirse.",
+                nota_dist = sprintf(" (gl = %d residuos − %d parámetros)", length(S(i)$elegido$res_w), S(i)$elegido$M)))
+  }
+  cc <- S(i)$cor_est
+  if (nrow(cc) > 1) {
+    dimnames(cc) <- list(S(i)$elegido$coef$coef, S(i)$elegido$coef$coef)
+    cat(kt(data.frame(Coeficiente = rownames(cc), cc, check.names = FALSE), sprintf("Serie %d: matriz de correlaciones de los estimadores.", i), digits = 3))
+  } else cat("Un solo coeficiente estimado: la matriz de correlaciones es trivial (1).\n\n")
+}
+```
+
+*Lectura de redundancia.* Correlaciones cercanas a $\pm1$ entre estimadores señalan parámetros que compiten por explicar la misma estructura (típico de un ARMA con factores casi comunes). En la serie 1 la correlación entre los dos coeficientes MA es `r fmt(S(1)$cor_est[1, 2], 2)`; en la serie 3 las correlaciones entre $\phi$ y los coeficientes de la recta son pequeñas, y la alta correlación entre $\beta_0$ y $\beta_1$ es la habitual al parametrizar con $t=1,\dots,n$ (el intercepto se evalúa lejos del centro de los datos) y no indica redundancia entre ellos: el modelo no tiene parámetros que sobren. Todas las pruebas del último coeficiente rechazan, y ninguna correlación sugiere reducir el modelo.
+
+## 7(c) Residuos y prueba de Ljung–Box
+
+```{r resfig}
+cat("![Serie 1: residuos, ACF y PACF (bandas ±1,96/√n).](../figs/s1-residuos.png)\n\n")
+cat("![Serie 2: residuos, ACF y PACF (bandas ±1,96/√n).](../figs/s2-residuos.png)\n\n")
+cat("![Serie 3: residuos, ACF y PACF (bandas ±1,96/√n).](../figs/s3-residuos.png)\n\n")
+```
+
+**Elección de $m$.** $m=$ `r S(1)$cfg$m_lb` en las series semanales (alrededor de $n/10$: cerca de medio año de rezagos, suficiente para rezagos cortos y para algún eco largo sin diluir la potencia de la prueba) y $m=$ `r S(3)$cfg$m_lb` en la mensual (dos años). Los grados de libertad son $m-p-q$ porque se estimaron $p+q$ coeficientes ARMA (la deriva o la recta no cuentan).
+
+```{r lb}
+for (i in 1:3) {
+  e <- S(i)$elegido
+  cat(texto_lb(S(i)$lb, e$p + e$q, sprintf("serie %d, %s", i, S(i)$cfg$elegido),
+               lectura_ok = "los residuos no muestran autocorrelación conjunta hasta el rezago $m$: el modelo captura la dependencia lineal de la serie.",
+               lectura_mal = "los residuos conservan autocorrelación: el modelo no capta toda la dependencia y hay que cambiarlo."))
+}
+```
+
+## 7(d) Normalidad de los residuos
+
+![Serie 1: gráfico cuantil-cuantil de los residuos.](../figs/s1-qq.png){width=45%}
+![Serie 2: gráfico cuantil-cuantil de los residuos.](../figs/s2-qq.png){width=45%}
+![Serie 3: gráfico cuantil-cuantil de los residuos.](../figs/s3-qq.png){width=45%}
+
+```{r jb}
+for (i in 1:3) {
+  cat(texto_jb(S(i)$jb, sprintf("serie %d, %s", i, S(i)$cfg$elegido),
+               lectura = "si no se rechaza, los residuos son compatibles con errores normales (asimetría cercana a 0 y curtosis cercana a 3); si se rechazara, habría que mirar los puntos extremos del gráfico cuantil-cuantil."))
+}
+```
+
+*Lo que la normalidad afecta y lo que no.* La normalidad sostiene la interpretación de la verosimilitud como la verdadera (los errores estándar, los intervalos y las pruebas t de los coeficientes son válidos con $n$ finito) y, más adelante, los intervalos de pronóstico simétricos. *No afecta* la identificación por ACF/PACF (que usa solo momentos de segundo orden), ni la consistencia de las estimaciones por máxima verosimilitud gaussiana (que sigue siendo consistente aun con errores no normales), ni que los residuos sean ruido blanco en el sentido lineal, que es lo que mide Ljung–Box.
+
+## 7(e) Sobreajuste: un coeficiente autorregresivo más y uno de promedio móvil más
+
+```{r sobre}
+fil <- list()
+for (i in 1:3) {
+  so <- S(i)$sobreajuste
+  for (k in c("ar_mas", "ma_mas")) {
+    x <- so[[k]]
+    if (is.null(x)) next
+    fil[[length(fil) + 1]] <- data.frame(Serie = i, Modelo_ampliado = x$modelo, Coeficiente_nuevo = x$coef, Estimado = x$estimado,
+      EE = x$ee, t = x$t, gl = x$gl, Valor_p = x$p, Critico_5 = x$crit, `Significativo` = abs(x$t) > x$crit, check.names = FALSE)
+  }
+}
+cat(kt(do.call(rbind, fil), "Sobreajuste: prueba t (H0: coeficiente nuevo = 0; H1: distinto de 0; t con gl = residuos − parámetros) del coeficiente agregado."))
+```
+
+*Lectura.* Si el coeficiente agregado no es significativo (|t| menor que el crítico $t_{0{,}975;gl}$ de la tabla), el modelo ampliado no aporta estructura que el elegido no tenga: el modelo elegido no está subajustado en esa dirección. Se evaluaron las dos direcciones por separado (un AR más y un MA más) porque un ARMA con raíces casi comunes puede esconderse de una sola de ellas.
+
+## 7(f) El ciclo completo: identificación, estimación y validación de todos los candidatos
+
+```{r ciclo}
+for (i in 1:3) {
+  cr <- S(i)$criterios; lb <- S(i)$lb_cand
+  df <- data.frame(Modelo = cr$modelo, `AIC curso` = cr$AIC_curso, `SBC curso` = cr$SBC_curso,
+                   `Q Ljung-Box` = lb$Q, gl = lb$gl, `Valor p LB` = lb$p, `Pasa LB` = lb$p > 0.05, check.names = FALSE)
+  cat(kt(df, sprintf("Serie %d: recorrido de todos los candidatos (Ljung–Box con m = %d).", i, S(i)$cfg$m_lb), digits = 3))
+  fallan <- lb$modelo[lb$p <= 0.05]
+  cat(sprintf("- **Serie %d:** %s Modelo elegido: **%s**.\n\n", i,
+              ifelse(length(fallan) == 0, "todos los candidatos pasan Ljung–Box al 5 %, así que la decisión descansa en AIC/SBC y en la parsimonia.",
+                     paste0("no pasan Ljung–Box: ", paste(fallan, collapse = ", "), "; se descartan aunque su AIC sea competitivo.")),
+              S(i)$cfg$elegido))
+  ld <- S(i)$lb_desc
+  if (!is.null(ld)) cat(kt(data.frame(Modelo = ld$modelo, `Q Ljung-Box` = ld$Q, gl = ld$gl, `Valor p LB` = ld$p,
+                                      `Pasa LB` = ld$p > 0.05, check.names = FALSE),
+                           sprintf("Serie %d: órdenes descartados en la identificación (5b), con su Ljung–Box (m = %d).", i, S(i)$cfg$m_lb), digits = 4))
+}
+```
+
+*Qué se cambió y por qué.* El recorrido siguió siempre el mismo orden: (1) la identificación propone candidatos con ACF, PACF y EACF; (2) la estimación exacta les da coeficientes y errores estándar; (3) AIC y SBC los comparan en muestra común; (4) la validación rechaza al candidato cuyos residuos conservan autocorrelación (marcado arriba) y mira si el coeficiente más alto es significativo, si las raíces son sanas y si el sobreajuste no encuentra nada que agregar. El único cambio estructural que impuso la evidencia fue en la **serie 3**: la ACF lenta y la regla de la varianza mínima sugerían $d=1$, pero la prueba de Dickey y Fuller con tendencia llevó a modelar una recta y a no diferenciar; el ARIMA(1,1,1) que resulta de diferenciar tiene una raíz MA unitaria (4c), es decir, quedó descartado por sobrediferenciación.
+
+# Apéndice A. Verificación de las piezas propias (bono)
+
+Cada pieza escrita en R base se contrasta contra la función de paquete en el mismo código (`analisis/correr-todo.R`).
+
+```{r bono}
+v <- res$verificaciones
+cat(kt(v$perfil, "Perfil de lambda con jacobiano frente a arima() + jacobiano (serie 2, ARIMA(0,1,1)).", digits = 6))
+cat(kt(v$adf, "ADF propia frente a urca::ur.df con la misma especificación y los mismos rezagos.", digits = 8))
+cat(kt(do.call(rbind, lapply(names(v$css), function(n) cbind(Serie = n, v$css[[n]]))), "CSS con optim() frente a arima(method = 'CSS') (modelo elegido de cada serie).", digits = 5))
+ee <- do.call(rbind, lapply(names(v$eacf), function(n) { x <- v$eacf[[n]]
+  if (is.character(x)) data.frame(Serie = n, max_dif = NA, simbolos_iguales = NA, nota = x) else data.frame(Serie = n, max_dif = x[["max_dif"]], simbolos_iguales = x[["simbolos_iguales"]], nota = "") }))
+cat(kt(ee, "EACF por regresiones iteradas frente a TSA::eacf (diferencia máxima y fracción de símbolos iguales).", digits = 4))
+cat(kt(v$ljung_box, "Ljung–Box propia (m − p − q gl) frente a Box.test(type = 'Ljung-Box', fitdf = p + q).", digits = 6))
+```
+
+# Apéndice B. Herramientas, archivos y declaración de uso de IA
+
+La tabla de herramientas (función de paquete, qué calcula, argumentos fijados, valores por defecto que afectan el resultado, alternativa descartada y verificación) está en el `README.md` del repositorio, junto con la declaración de uso de asistentes de inteligencia artificial.

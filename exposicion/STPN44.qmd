@@ -1,0 +1,149 @@
+---
+title: "Trabajo 2 · Equipo STPN44"
+subtitle: "Escala, orden de integración y modelo ARIMA de tres series del puerto de Punta Garza"
+author: "Andrés Felipe Cadavid Sanguino · Samuel Cárdenas García"
+date: "Series de tiempo univariadas (3009297) · UNAL Medellín · 2026-II · 3 de diciembre de 2026"
+lang: es
+format:
+  beamer:
+    aspectratio: 169
+    fontsize: 8pt
+    slide-level: 2
+    pdf-engine: xelatex
+    theme: default
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r setup}
+raiz <- normalizePath("..")
+if (!file.exists(file.path(raiz, "analisis", "resultados.rds"))) {
+  owd <- setwd(raiz); source("analisis/correr-todo.R"); setwd(owd)
+}
+for (f in sort(list.files(file.path(raiz, "R"), pattern = "\\.R$", full.names = TRUE))) source(f)
+res <- readRDS(file.path(raiz, "analisis", "resultados.rds"))
+S <- function(i) res[[paste0("s", i)]]
+fm <- function(x, d = 3) gsub(",", "{,}", fmt(x, d), fixed = TRUE)
+poli <- function(cf) {
+  if (!length(cf)) return("1")
+  paste0("1", paste0(ifelse(cf >= 0, " - ", " + "), fm(abs(cf), 3), "B",
+                     ifelse(seq_along(cf) > 1, paste0("^{", seq_along(cf), "}"), ""), collapse = ""))
+}
+ecuacion <- function(m) {
+  tb <- m$coef
+  phi <- tb$estimado[grepl("^phi", tb$coef)]; th <- tb$estimado[grepl("^theta", tb$coef)]
+  gz <- if (m$lambda == 0) "\\ln Z_t" else "Z_t"
+  if (m$tendencia) {
+    b0 <- tb$estimado[tb$coef == "beta0"]; b1 <- tb$estimado[tb$coef == "beta1"]
+    sprintf("$$%s=%s%s%s\\,t+W_t,\\quad (%s)W_t=(%s)a_t,\\quad \\hat\\sigma_a^2=%s$$",
+            gz, fm(b0, 3), ifelse(b1 >= 0, "+", "-"), fm(abs(b1), 4), poli(phi), poli(th), fm(m$sigma2, 5))
+  } else {
+    sprintf("$$(%s)(1-B)%s=(%s)a_t,\\quad \\hat\\sigma_a^2=%s$$", poli(phi), gz, poli(th), fm(m$sigma2, 5))
+  }
+}
+tabla <- function(m) {
+  df <- data.frame(Coef = m$coef$coef, Est = m$coef$estimado, EE = m$coef$ee, `IC 95 %` = sprintf("[%s; %s]", fmt(m$coef$li95, 3), fmt(m$coef$ls95, 3)), check.names = FALSE)
+  cat(knitr::kable(df, format = "latex", booktabs = TRUE, digits = 4, linesep = "", row.names = FALSE,
+                   format.args = list(decimal.mark = ",")), "\n")
+}
+tt <- function(x) if (is.null(x)) "n.d." else fmt(x$t, 2)
+pas <- function(p) if (p > 0.05) "no rechaza" else "rechaza"
+```
+
+## Serie 1 · Diferencial de tarifa (USD/contenedor): escala y orden de integración
+
+:::: {.columns}
+::: {.column width="48%"}
+![](../figs/s1-sd-nivel.png){width=100%}
+:::
+::: {.column width="52%"}
+- **Escala.** Mínimo `r fmt(S(1)$ficha$Minimo, 2)` USD: hay valores negativos, Box y Cox no aplica. Pendiente log–log `r fmt(S(1)$bloques$pendiente, 2)` (ee `r fmt(S(1)$bloques$ee, 2)`), $\lambda$ implícito `r fmt(S(1)$bloques$lambda_impl, 2)`: se decide $\lambda=1$.
+- **Varianza y $r_1$.** $\nabla Z$: varianza `r fmt(S(1)$varianzas$varianza[2], 2)` frente a `r fmt(S(1)$varianzas$varianza[1], 1)` de $Z$ y `r fmt(S(1)$varianzas$varianza[3], 2)` de $\nabla^2 Z$ (mínima con una diferencia).
+- **Dickey y Fuller** (constante, $k=$ `r S(1)$adf$nivel$k` por AIC): $\tau=$ `r fmt(S(1)$adf$nivel$tau, 2)` frente al crítico 5 % de `r fmt(S(1)$adf$nivel$vc[["5%"]], 2)`: no rechaza la raíz unitaria. Sobre $\nabla Z$: $\tau=$ `r fmt(S(1)$adf$d1$tau, 2)` frente a `r fmt(S(1)$adf$d1$vc[["5%"]], 2)`: rechaza. **$d=1$.**
+- **Constante.** $\bar W=$ `r fmt(S(1)$theta0$media, 3)`, $t=$ `r fmt(S(1)$theta0$t, 2)` (valor p `r fmt(S(1)$theta0$p, 3)`): **sin $\theta_0$**.
+:::
+::::
+
+## Serie 1 · Modelo elegido: `r S(1)$cfg$elegido`, y su validación
+
+:::: {.columns}
+::: {.column width="45%"}
+![](../figs/s1-residuos.png){width=100%}
+:::
+::: {.column width="55%"}
+```{r m1, results='asis'}
+cat(ecuacion(S(1)$elegido), "\n\n"); tabla(S(1)$elegido)
+```
+
+- **AIC / SBC** (muestra común): `r fmt(S(1)$criterios$AIC_curso[S(1)$criterios$modelo == S(1)$cfg$elegido], 2)` / `r fmt(S(1)$criterios$SBC_curso[S(1)$criterios$modelo == S(1)$cfg$elegido], 2)`; mínimo en ambos criterios.
+- **Raíces:** módulo mínimo `r fmt(min(S(1)$raices$modulo), 2)` (>1: invertible).
+- **Ljung–Box** ($m=$ `r S(1)$lb$m`, `r S(1)$lb$gl` gl): $Q=$ `r fmt(S(1)$lb$Q, 2)`, $p=$ `r fmt(S(1)$lb$p, 3)`: `r pas(S(1)$lb$p)` $H_0$.
+- **Jarque–Bera:** $p=$ `r fmt(S(1)$jb$p, 3)`. **Sobreajuste:** $t$ del AR nuevo `r tt(S(1)$sobreajuste$ar_mas)` y del MA nuevo `r tt(S(1)$sobreajuste$ma_mas)`.
+:::
+::::
+
+## Serie 2 · Transbordo (TEU/semana): escala y orden de integración
+
+:::: {.columns}
+::: {.column width="48%"}
+![](../figs/s2-perfil-lambda.png){width=100%}
+:::
+::: {.column width="52%"}
+- **Escala.** Pendiente log–log `r fmt(S(2)$bloques$pendiente, 2)`: la dispersión crece con el nivel. Perfil con jacobiano (ARIMA(0,1,1)): $\hat\lambda=$ `r fmt(S(2)$perfil$lambda_hat, 2)`, IC 95 % [`r fmt(S(2)$perfil$ic[["inf"]], 2)`; `r fmt(S(2)$perfil$ic[["sup"]], 2)`]. Se elige $\lambda=0$ (logaritmo): $100\,\nabla\ln Z\approx$ % semanal.
+- **Varianza y $r_1$.** Varianza de $\nabla\ln Z$: `r fmt(S(2)$varianzas$varianza[2], 5)` frente a `r fmt(S(2)$varianzas$varianza[1], 3)` y `r fmt(S(2)$varianzas$varianza[3], 5)` de $\nabla^2$.
+- **Dickey y Fuller** (constante y tendencia, $k=$ `r S(2)$adf$nivel$k`): $\tau=$ `r fmt(S(2)$adf$nivel$tau, 2)` frente a `r fmt(S(2)$adf$nivel$vc[["5%"]], 2)`: no rechaza. Sobre $\nabla\ln Z$: $\tau=$ `r fmt(S(2)$adf$d1$tau, 2)` frente a `r fmt(S(2)$adf$d1$vc[["5%"]], 2)`: rechaza. **$d=1$.**
+- **Constante.** $100\bar W=$ `r fmt(100 * S(2)$theta0$media, 2)` % semanal, $t=$ `r fmt(S(2)$theta0$t, 2)` ($p=$ `r fmt(S(2)$theta0$p, 3)`): **sin $\theta_0$**.
+:::
+::::
+
+## Serie 2 · Modelo elegido: `r S(2)$cfg$elegido`, y su validación
+
+:::: {.columns}
+::: {.column width="45%"}
+![](../figs/s2-residuos.png){width=100%}
+:::
+::: {.column width="55%"}
+```{r m2, results='asis'}
+cat(ecuacion(S(2)$elegido), "\n\n"); tabla(S(2)$elegido)
+```
+
+- **AIC / SBC** (muestra común): `r fmt(S(2)$criterios$AIC_curso[S(2)$criterios$modelo == S(2)$cfg$elegido], 2)` / `r fmt(S(2)$criterios$SBC_curso[S(2)$criterios$modelo == S(2)$cfg$elegido], 2)`; el MA(1) queda a menos de una unidad (equivalentes).
+- **Raíces:** módulo `r fmt(min(S(2)$raices$modulo), 2)` (>1: estacionaria en $\nabla\ln Z$).
+- **Ljung–Box** ($m=$ `r S(2)$lb$m`, `r S(2)$lb$gl` gl): $Q=$ `r fmt(S(2)$lb$Q, 2)`, $p=$ `r fmt(S(2)$lb$p, 3)`: `r pas(S(2)$lb$p)` $H_0$.
+- **Jarque–Bera:** $p=$ `r fmt(S(2)$jb$p, 3)`. **Sobreajuste:** $t$ del AR nuevo `r tt(S(2)$sobreajuste$ar_mas)` y del MA nuevo `r tt(S(2)$sobreajuste$ma_mas)`.
+:::
+::::
+
+## Serie 3 · Profundidad mínima del canal (m): escala y orden de integración
+
+:::: {.columns}
+::: {.column width="48%"}
+![](../figs/s3-perfil-lambda.png){width=100%}
+:::
+::: {.column width="52%"}
+- **Escala.** Rango de `r fmt(S(3)$ficha$Minimo, 2)` a `r fmt(S(3)$ficha$Maximo, 2)` m: el perfil (recta + AR(1)) es casi plano, IC 95 % [`r fmt(S(3)$perfil$ic[["inf"]], 2)`; `r fmt(S(3)$perfil$ic[["sup"]], 2)`] (NA: sale de la rejilla). Se elige $\lambda=1$ (metros).
+- **Aparenta $d=1$:** $r_1$ de $Z$ es `r fmt(S(3)$varianzas$r1[1], 3)` y la varianza cae de `r fmt(S(3)$varianzas$varianza[1], 3)` a `r fmt(S(3)$varianzas$varianza[2], 5)` al diferenciar.
+- **Dickey y Fuller** (constante y tendencia, $k=$ `r S(3)$adf$nivel$k`): $\tau=$ `r fmt(S(3)$adf$nivel$tau, 2)` frente a `r fmt(S(3)$adf$nivel$vc[["5%"]], 2)`: **rechaza** la raíz unitaria. Estacionaria alrededor de una recta: $d=0$ con recta.
+- **Si se diferencia:** el ARIMA(1,1,1) tiene una raíz de $\hat\theta(B)$ de módulo `r fmt(min(raices_modelo(S(3)$sobrediff)$modulo[raices_modelo(S(3)$sobrediff)$polinomio == "theta(B)"]), 3)`: sobrediferenciación (el choque pasaría a ser permanente).
+:::
+::::
+
+## Serie 3 · Modelo elegido: `r S(3)$cfg$elegido`, y su validación
+
+:::: {.columns}
+::: {.column width="45%"}
+![](../figs/s3-residuos.png){width=100%}
+:::
+::: {.column width="55%"}
+```{r m3, results='asis'}
+cat(ecuacion(S(3)$elegido), "\n\n"); tabla(S(3)$elegido)
+```
+
+- **AIC / SBC** (muestra común): `r fmt(S(3)$criterios$AIC_curso[S(3)$criterios$modelo == S(3)$cfg$elegido], 2)` / `r fmt(S(3)$criterios$SBC_curso[S(3)$criterios$modelo == S(3)$cfg$elegido], 2)`; mínimo en ambos criterios.
+- **Raíz de $\hat\phi(B)$:** módulo `r fmt(min(S(3)$raices$modulo), 2)` (>1: estacionaria alrededor de la recta).
+- **Ljung–Box** ($m=$ `r S(3)$lb$m`, `r S(3)$lb$gl` gl): $Q=$ `r fmt(S(3)$lb$Q, 2)`, $p=$ `r fmt(S(3)$lb$p, 3)`: `r pas(S(3)$lb$p)` $H_0$.
+- **Jarque–Bera:** $p=$ `r fmt(S(3)$jb$p, 3)`. **Sobreajuste:** $t$ del AR nuevo `r tt(S(3)$sobreajuste$ar_mas)` y del MA nuevo `r tt(S(3)$sobreajuste$ma_mas)`.
+:::
+::::
