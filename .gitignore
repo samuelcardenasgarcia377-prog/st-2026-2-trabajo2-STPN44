@@ -1,0 +1,28 @@
+# R / RStudio
+.Rhistory
+.RData
+.Rproj.user/
+*.Rproj
+.Ruserdata
+
+# Resultados regenerables (los produce analisis/correr-todo.R)
+analisis/resultados.rds
+
+# Quarto / knitr
+informe/informe_files/
+informe/.quarto/
+exposicion/.quarto/
+exposicion/STPN44_files/
+*.knit.md
+*.utf8.md
+*.aux
+*.log
+*.nav
+*.out
+*.snm
+*.toc
+*.vrb
+
+# Sistema
+.DS_Store
+Thumbs.db
