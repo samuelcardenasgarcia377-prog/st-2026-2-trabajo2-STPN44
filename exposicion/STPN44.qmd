@@ -1,18 +1,43 @@
 ---
-title: "Trabajo 2 · Equipo STPN44"
-subtitle: "Escala, orden de integración y modelo ARIMA de tres series del puerto de Punta Garza"
-author: "Andrés Felipe Cadavid Sanguino · Samuel Cárdenas García"
-institute: "Series de tiempo univariadas (3009297) · UNAL Medellín · 2026-II"
-date: 2026-12-03
-date-format: "D [de] MMMM [de] YYYY"
+title-meta: "Trabajo 2 · Equipo STPN44"
+author-meta: "Andrés Felipe Cadavid Sanguino; Samuel Cárdenas García"
 lang: es
 format:
   beamer:
     aspectratio: 169
-    fontsize: 8pt
+    fontsize: 9pt
     slide-level: 2
     pdf-engine: xelatex
-    theme: default
+    include-in-header:
+      text: |
+        \IfFileExists{FiraSans.sty}{\usepackage[sfdefault]{FiraSans}}{}
+        \usefonttheme{professionalfonts}
+        \usepackage{tabularx,colortbl,booktabs}
+        \renewcommand\tabularxcolumn[1]{m{#1}}
+        \definecolor{azul}{HTML}{0B3C5D}
+        \definecolor{acento}{HTML}{C8611A}
+        \definecolor{gris}{HTML}{5F6B73}
+        \definecolor{claro}{HTML}{EAF1F6}
+        \definecolor{rojo}{HTML}{B3261E}
+        \definecolor{verde}{HTML}{2E7D32}
+        \setbeamercolor{normal text}{fg=black!85}
+        \setbeamercolor{structure}{fg=azul}
+        \setbeamercolor{frametitle}{fg=white,bg=azul}
+        \setbeamerfont{frametitle}{size=\large,series=\bfseries}
+        \setbeamertemplate{navigation symbols}{}
+        \setbeamertemplate{frametitle}{\nointerlineskip
+          \begin{beamercolorbox}[wd=\paperwidth,ht=3.2ex,dp=1.4ex,leftskip=0.45cm]{frametitle}
+            \usebeamerfont{frametitle}\insertframetitle
+          \end{beamercolorbox}\vspace{-0.2ex}}
+        \setbeamertemplate{footline}{\hbox{%
+          \begin{beamercolorbox}[wd=\paperwidth,ht=2.4ex,dp=1.2ex,leftskip=0.45cm,rightskip=0.45cm]{footline}
+            \scriptsize\color{gris}\textbf{\color{azul}STPN44}\enspace·\enspace Trabajo 2 · Series de tiempo univariadas · UNAL Medellín\hfill\insertframenumber/\inserttotalframenumber
+          \end{beamercolorbox}}}
+        \setbeamersize{text margin left=0.45cm,text margin right=0.45cm}
+        \newcommand{\resultado}[1]{\colorbox{acento!14}{\textbf{\color{acento!85!black}#1}}}
+        \newcommand{\lectura}[1]{\colorbox{claro}{\parbox{\dimexpr\linewidth-2\fboxsep}{\raggedright\footnotesize\textbf{\color{azul}En el contexto.}\ #1}}}
+        \newcommand{\nota}[1]{{\tiny\color{gris}#1\par}}
+        \arrayrulecolor{gris!35}
 execute:
   echo: false
   warning: false
@@ -27,125 +52,237 @@ if (!file.exists(file.path(raiz, "analisis", "resultados.rds"))) {
 for (f in sort(list.files(file.path(raiz, "R"), pattern = "\\.R$", full.names = TRUE))) source(f)
 res <- readRDS(file.path(raiz, "analisis", "resultados.rds"))
 S <- function(i) res[[paste0("s", i)]]
+
+# Numeros en modo matematico con coma decimal (todas las cifras salen de resultados.rds)
 fm <- function(x, d = 3) gsub(",", "{,}", fmt(x, d), fixed = TRUE)
+n  <- function(x, d = 2) paste0("$", fm(x, d), "$")
+fx <- function(x, d) gsub(",", "{,}", formatC(x, format = "f", digits = d, decimal.mark = ","), fixed = TRUE)
+pv <- function(p) if (p < 0.001) "$<0{,}001$" else n(p, 3)
+spec <- function(tipo) c(n = "sin constante", c = "constante", ct = "constante y tendencia")[[tipo]]
+crit5 <- function(a) n(a$vc[["5%"]], 2)
+gcoef <- function(x) sub("^(phi|theta|beta)(\\d)$", "$\\\\\\1_\\2$", x)
+
 poli <- function(cf) {
   if (!length(cf)) return("1")
   paste0("1", paste0(ifelse(cf >= 0, " - ", " + "), fm(abs(cf), 3), "B",
                      ifelse(seq_along(cf) > 1, paste0("^{", seq_along(cf), "}"), ""), collapse = ""))
 }
+par <- function(cf) if (length(cf)) paste0("(", poli(cf), ")") else ""
 ecuacion <- function(m) {
   tb <- m$coef
   phi <- tb$estimado[grepl("^phi", tb$coef)]; th <- tb$estimado[grepl("^theta", tb$coef)]
   gz <- if (m$lambda == 0) "\\ln Z_t" else "Z_t"
   if (m$tendencia) {
     b0 <- tb$estimado[tb$coef == "beta0"]; b1 <- tb$estimado[tb$coef == "beta1"]
-    sprintf("$$%s=%s%s%s\\,t+W_t,$$ $$(%s)W_t=(%s)a_t,\\quad \\hat\\sigma_a^2=%s$$",
-            gz, fm(b0, 3), ifelse(b1 >= 0, "+", "-"), fm(abs(b1), 4), poli(phi), poli(th), fm(m$sigma2, 5))
+    sprintf("\\begin{gather*}%s=%s%s%s\\,t+W_t\\\\ %sW_t=%sa_t,\\qquad \\hat\\sigma_a^2=%s\\end{gather*}",
+            gz, fm(b0, 3), ifelse(b1 >= 0, "+", "-"), fm(abs(b1), 4), par(phi), par(th), fm(m$sigma2, 5))
   } else {
-    sprintf("$$(%s)(1-B)%s=(%s)a_t,\\quad \\hat\\sigma_a^2=%s$$", poli(phi), gz, poli(th), fm(m$sigma2, 5))
+    sprintf("\\[%s(1-B)%s=%sa_t,\\qquad \\hat\\sigma_a^2=%s\\]", par(phi), gz, par(th), fm(m$sigma2, 5))
   }
 }
-tabla <- function(m) {
-  df <- data.frame(Coef = m$coef$coef, Est = m$coef$estimado, EE = m$coef$ee, `IC 95 %` = sprintf("[%s; %s]", fmt(m$coef$li95, 3), fmt(m$coef$ls95, 3)), check.names = FALSE)
-  cat(knitr::kable(df, format = "latex", booktabs = TRUE, digits = 4, linesep = "", row.names = FALSE,
-                   format.args = list(decimal.mark = ",")), "\n")
+
+# Tabla de decisiones de la diapositiva de escala e integracion
+tabla_dec <- function(filas) {
+  cat(r"(\renewcommand{\arraystretch}{1.3}\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\bfseries\color{azul}}m{1.45cm}>{\raggedright\arraybackslash}X>{\centering\arraybackslash}m{2.0cm}@{}}
+\rowcolor{azul}\textcolor{white}{Decisión} & \textcolor{white}{\textbf{Evidencia}} & \textcolor{white}{\textbf{Resultado}}\\
+)")
+  for (f in filas) cat(f[1], " & ", f[2], " & \\resultado{", f[3], "}\\\\ \\hline\n", sep = "")
+  cat("\\end{tabularx}\n")
 }
-tt <- function(x) if (is.null(x)) "n.d." else fmt(x$t, 2)
-pas <- function(p) if (p > 0.05) "no rechaza" else "rechaza"
+
+diap_escala <- function(i, contexto, filas, lectura) {
+  cat(r"(\begin{columns}[T,onlytextwidth]
+\begin{column}{0.46\textwidth}
+)", sprintf("\\includegraphics[width=\\linewidth]{../figs/s%d-serie.png}\\\\[1pt]\n", i),
+      sprintf("\\includegraphics[width=\\linewidth]{../figs/s%d-acf-diferencias.png}\\par\n", i),
+      "\\nota{ACF de $g(Z)$, $\\nabla g(Z)$ y $\\nabla^2 g(Z)$. Valores críticos de Dickey y Fuller al 5\\,\\% de Fuller (1976), tabla 8.5.2; rezagos $k$ por AIC.}\n",
+      r"(\end{column}\hfill
+\begin{column}{0.52\textwidth}
+)", sprintf("{\\footnotesize\\color{gris}%s}\\par\\smallskip\n", contexto), sep = "")
+  tabla_dec(filas)
+  cat("\\par\\medskip\n")
+  cat(sprintf("\\lectura{%s}\n", lectura), "\\end{column}\n\\end{columns}\n", sep = "")
+}
+
+# Diapositiva del modelo elegido y su validacion
+diap_modelo <- function(i, raiz_txt, auto_txt, lectura) {
+  s <- S(i); m <- s$elegido; cr <- s$criterios
+  lbp <- setNames(s$lb_cand$p, s$lb_cand$modelo)
+  cat(r"(\begin{columns}[T,onlytextwidth]
+\begin{column}{0.46\textwidth}
+)", sprintf("\\includegraphics[width=\\linewidth]{../figs/s%d-residuos.png}\\par\\smallskip\n", i),
+      r"({\scriptsize\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{@{}Xrrr@{}}
+\rowcolor{azul}\textcolor{white}{\textbf{Candidato}} & \textcolor{white}{\textbf{AIC}} & \textcolor{white}{\textbf{SBC}} & \textcolor{white}{\textbf{$p$ Ljung–Box}}\\
+)", sep = "")
+  for (k in seq_len(nrow(cr))) {
+    md <- cr$modelo[k]; el <- md == s$cfg$elegido
+    p <- lbp[[md]]
+    pt <- if (p < 0.05) paste0("\\textcolor{rojo}{\\textbf{", pv(p), "}}") else pv(p)
+    nm <- if (el) paste0("\\textbf{", md, "}") else md
+    a <- n(cr$AIC_curso[k], 2); b <- n(cr$SBC_curso[k], 2)
+    if (el) { a <- paste0("\\textbf{", a, "}"); b <- paste0("\\textbf{", b, "}") }
+    cat(if (el) "\\rowcolor{acento!10}" else "", nm, " & ", a, " & ", b, " & ", pt, "\\\\ \\hline\n", sep = "")
+  }
+  cat(r"(\end{tabularx}}
+\nota{AIC y SBC del curso sobre una muestra común de )", s$criterios$N[1], r"( residuos. Sombreado: elegido. En rojo: Ljung–Box rechaza al 5\,\%.}
+\end{column}\hfill
+\begin{column}{0.52\textwidth}
+{\small )", ecuacion(m), "}\n", sep = "")
+  # coeficientes
+  cat(r"({\footnotesize\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{@{}Xrrc@{}}
+\rowcolor{azul}\textcolor{white}{\textbf{Coef.}} & \textcolor{white}{\textbf{Estimación}} & \textcolor{white}{\textbf{EE}} & \textcolor{white}{\textbf{IC 95\,\%}}\\
+)")
+  tb <- m$coef
+  for (k in seq_len(nrow(tb))) {
+    d <- if (tb$coef[k] == "beta1") 4 else 3
+    cat(gcoef(tb$coef[k]), " & ", n(tb$estimado[k], d), " & $", fx(tb$ee[k], 4), "$ & $[", fm(tb$li95[k], d), ";\\ ",
+        fm(tb$ls95[k], d), "]$\\\\ \\hline\n", sep = "")
+  }
+  cat("\\end{tabularx}}\\par\\smallskip\n")
+  # validacion
+  lb <- s$lb; jb <- s$jb; sa <- s$sobreajuste
+  ta <- if (is.null(sa$ar_mas)) "n.d." else n(sa$ar_mas$t, 2)
+  tm <- if (is.null(sa$ma_mas)) "n.d." else n(sa$ma_mas$t, 2)
+  tc <- if (is.null(sa$ar_mas)) sa$ma_mas$crit else sa$ar_mas$crit
+  filas <- list(
+    c("Raíces", raiz_txt[1], raiz_txt[2]),
+    c("Ljung–Box", sprintf("$m=%d$: $Q=%s<\\chi^2_{%d;\\,0,95}=%s$; $p=%s$", lb$m, fm(lb$Q, 2), lb$gl, fm(lb$crit, 2), fm(lb$p, 3)),
+      if (lb$p > 0.05) "Ruido blanco" else "Rechaza"),
+    c("Jarque–Bera", sprintf("$JB=%s<%s$; $p=%s$", fm(jb$JB, 2), fm(jb$crit, 2), fm(jb$p, 3)),
+      if (jb$p > 0.05) "Normal" else "No normal"),
+    c("Sobreajuste", sprintf("$t$ del AR nuevo %s y del MA nuevo %s; $|t|<%s$", ta, tm, fm(tc, 2)), "Sin cambios"),
+    c("\\texttt{auto.arima}", auto_txt[1], auto_txt[2]))
+  cat(r"({\footnotesize\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\bfseries\color{azul}}m{1.55cm}>{\raggedright\arraybackslash}X>{\centering\arraybackslash}m{2.0cm}@{}}
+\rowcolor{azul}\textcolor{white}{Validación} & \textcolor{white}{\textbf{Resultado al 5\,\%}} & \textcolor{white}{\textbf{Lectura}}\\
+)")
+  for (f in filas) cat(f[1], " & ", f[2], " & \\resultado{", f[3], "}\\\\ \\hline\n", sep = "")
+  cat("\\end{tabularx}}\\par\\smallskip\n")
+  cat(sprintf("\\lectura{%s}\n", lectura), "\\end{column}\n\\end{columns}\n", sep = "")
+}
+
+orden_txt <- function(a) sprintf("ARIMA(%s)%s", paste(a$orden, collapse = ","), if (isTRUE(a$drift)) " con deriva" else "")
+modmin <- function(i) min(S(i)$raices$modulo)
+```
+
+```{r portada, results='asis'}
+filas <- vapply(1:3, function(i) {
+  s <- S(i)
+  sprintf("%d & %s & %s & %s & %s & %s\\\\ \\hline", i, c("USD/cont.", "TEU/semana", "metros")[i], n(s$cfg$lambda, 0), n(s$cfg$d, 0),
+          s$cfg$elegido, pv(s$lb$p))
+}, "")
+cat(r"(\vspace*{0.1cm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.53\textwidth}
+{\footnotesize\color{gris}Series de tiempo univariadas (3009297) · UNAL Medellín · 2026-II}\par\vspace{0.55cm}
+{\fontsize{30}{32}\selectfont\bfseries\color{azul}Trabajo 2\par}\vspace{0.1cm}
+{\fontsize{22}{24}\selectfont\bfseries\color{acento}Equipo STPN44\par}\vspace{0.35cm}
+{\large\color{black!80}Escala, orden de integración y modelo ARIMA de tres series del puerto de Punta Garza\par}
+\vspace{0.3cm}{\color{acento}\rule{3cm}{2pt}}\par\vspace{0.3cm}
+{\normalsize\textbf{Andrés Felipe Cadavid Sanguino}\par\textbf{Samuel Cárdenas García}\par}
+\vspace{0.25cm}{\small\color{gris}3 de diciembre de 2026}
+\end{column}\hfill
+\begin{column}{0.43\textwidth}
+\vspace{1.6cm}
+{\small\bfseries\color{azul}Resumen de resultados\par}\smallskip
+{\scriptsize\renewcommand{\arraystretch}{1.45}
+\begin{tabularx}{\linewidth}{@{}c>{\raggedright\arraybackslash}m{1.65cm}cc>{\raggedright\arraybackslash}Xc@{}}
+\rowcolor{azul}\textcolor{white}{\textbf{Serie}} & \textcolor{white}{\textbf{Unidad}} & \textcolor{white}{$\boldsymbol\lambda$} & \textcolor{white}{$\boldsymbol d$} & \textcolor{white}{\textbf{Modelo}} & \textcolor{white}{\textbf{$p$ LB}}\\
+)", paste(filas, collapse = "\n"), r"(
+\end{tabularx}}
+\par\smallskip\nota{Todas las cifras de estas diapositivas salen de \texttt{analisis/resultados.rds}, igual que las del informe.}
+\end{column}
+\end{columns}
+)", sep = "")
 ```
 
 ## Serie 1 · Diferencial de tarifa (USD/contenedor): escala y orden de integración
 
-:::: {.columns}
-::: {.column width="48%"}
-![](../figs/s1-sd-nivel.png){width=100%}
-:::
-::: {.column width="52%"}
-- **Escala.** Mínimo `r fmt(S(1)$ficha$Minimo, 2)` USD: hay valores negativos, Box y Cox no aplica. Pendiente log–log `r fmt(S(1)$bloques$pendiente, 2)` (ee `r fmt(S(1)$bloques$ee, 2)`), $\lambda$ implícito `r fmt(S(1)$bloques$lambda_impl, 2)`: se decide $\lambda=1$.
-- **Varianza y $r_1$.** $\nabla Z$: varianza `r fmt(S(1)$varianzas$varianza[2], 2)` frente a `r fmt(S(1)$varianzas$varianza[1], 1)` de $Z$ y `r fmt(S(1)$varianzas$varianza[3], 2)` de $\nabla^2 Z$ (mínima con una diferencia).
-- **Dickey y Fuller** (constante, $k=$ `r S(1)$adf$nivel$k` por AIC): $\tau=$ `r fmt(S(1)$adf$nivel$tau, 2)` frente al crítico 5 % de `r fmt(S(1)$adf$nivel$vc[["5%"]], 2)`: no rechaza la raíz unitaria. Sobre $\nabla Z$: $\tau=$ `r fmt(S(1)$adf$d1$tau, 2)` frente a `r fmt(S(1)$adf$d1$vc[["5%"]], 2)`: rechaza. **$d=1$.**
-- **Constante.** $\bar W=$ `r fmt(S(1)$theta0$media, 3)`, $t=$ `r fmt(S(1)$theta0$t, 2)` (valor p `r fmt(S(1)$theta0$p, 3)`): **sin $\theta_0$**.
-:::
-::::
+```{r s1-escala, results='asis'}
+s <- S(1); a <- s$adf; v <- s$varianzas
+diap_escala(1,
+  sprintf("%d semanas. Lo que pesa: el \\textbf{nivel} frente al umbral de 80 USD de la naviera principal.", s$ficha$T),
+  list(
+    c("Escala", sprintf("Mínimo %s USD $<0$: Box--Cox no aplica. Pendiente log--log %s (EE %s): la dispersión no crece con el nivel ($\\lambda$ implícito %s).",
+                        n(s$ficha$Minimo), n(s$bloques$pendiente), n(s$bloques$ee), n(s$bloques$lambda_impl)), "$\\lambda=1$"),
+    c("Diferencias", sprintf("Varianza: $Z$ %s, $\\nabla Z$ %s, $\\nabla^2 Z$ %s. ADF (%s, $k=%d$): $\\tau=%s>%s$, no rechaza la raíz unitaria; sobre $\\nabla Z$: $\\tau=%s<%s$, rechaza.",
+                             n(v$varianza[1], 1), n(v$varianza[2]), n(v$varianza[3]), spec(a$nivel$tipo), a$nivel$k,
+                             fm(a$nivel$tau, 2), fm(a$nivel$vc[["5%"]], 2), fm(a$d1$tau, 2), fm(a$d1$vc[["5%"]], 2)), "$d=1$"),
+    c("Constante", sprintf("$\\bar W=%s$ USD/semana, $t=%s$ ($p=%s$), con EE corregido por autocorrelación.",
+                           fm(s$theta0$media, 3), fm(s$theta0$t, 2), fm(s$theta0$p, 3)), "sin $\\theta_0$")),
+  "$\\nabla Z_t$ es el cambio semanal del diferencial en USD. Con $d=1$ no hay un nivel al que la serie vuelva por sí sola.")
+```
 
 ## Serie 1 · Modelo elegido: `r S(1)$cfg$elegido`, y su validación
 
-:::: {.columns}
-::: {.column width="45%"}
-![](../figs/s1-residuos.png){width=100%}
-:::
-::: {.column width="55%"}
-```{r m1, results='asis'}
-cat(ecuacion(S(1)$elegido), "\n\n"); tabla(S(1)$elegido)
+```{r s1-modelo, results='asis'}
+s <- S(1)
+diap_modelo(1,
+  c(sprintf("Raíces de $\\hat\\theta(B)$: módulo mínimo %s $>1$", n(modmin(1))), "Invertible"),
+  c(sprintf("Propone %s", orden_txt(s$auto)), if (identical(unname(s$auto$orden), c(0L, 1L, 2L))) "Coincide" else "Contraste"),
+  sprintf("Un choque al diferencial es \\textbf{permanente}. El ARMA(1,1), casi empatado en AIC, se descarta porque Ljung--Box lo rechaza ($p=%s$).",
+          fm(s$lb_cand$p[s$lb_cand$modelo == "ARIMA(1,1,1)"], 3)))
 ```
-
-- **AIC / SBC** (muestra común): `r fmt(S(1)$criterios$AIC_curso[S(1)$criterios$modelo == S(1)$cfg$elegido], 2)` / `r fmt(S(1)$criterios$SBC_curso[S(1)$criterios$modelo == S(1)$cfg$elegido], 2)`; mínimo en ambos criterios.
-- **Raíces:** módulo mínimo `r fmt(min(S(1)$raices$modulo), 2)` (>1: invertible).
-- **Ljung–Box** ($m=$ `r S(1)$lb$m`, `r S(1)$lb$gl` gl): $Q=$ `r fmt(S(1)$lb$Q, 2)`, $p=$ `r fmt(S(1)$lb$p, 3)`: `r pas(S(1)$lb$p)` $H_0$.
-- **Jarque–Bera:** $p=$ `r fmt(S(1)$jb$p, 3)`. **Sobreajuste:** $t$ del AR nuevo `r tt(S(1)$sobreajuste$ar_mas)` y del MA nuevo `r tt(S(1)$sobreajuste$ma_mas)`.
-:::
-::::
 
 ## Serie 2 · Transbordo (TEU/semana): escala y orden de integración
 
-:::: {.columns}
-::: {.column width="48%"}
-![](../figs/s2-perfil-lambda.png){width=100%}
-:::
-::: {.column width="52%"}
-- **Escala.** Pendiente log–log `r fmt(S(2)$bloques$pendiente, 2)`: la dispersión crece con el nivel. Perfil con jacobiano (ARIMA(0,1,1)): $\hat\lambda=$ `r fmt(S(2)$perfil$lambda_hat, 2)`, IC 95 % [`r fmt(S(2)$perfil$ic[["inf"]], 2)`; `r fmt(S(2)$perfil$ic[["sup"]], 2)`]. Se elige $\lambda=0$ (logaritmo): $100\,\nabla\ln Z\approx$ % semanal.
-- **Varianza y $r_1$.** Varianza de $\nabla\ln Z$: `r fmt(S(2)$varianzas$varianza[2], 5)` frente a `r fmt(S(2)$varianzas$varianza[1], 3)` y `r fmt(S(2)$varianzas$varianza[3], 5)` de $\nabla^2$.
-- **Dickey y Fuller** (constante y tendencia, $k=$ `r S(2)$adf$nivel$k`): $\tau=$ `r fmt(S(2)$adf$nivel$tau, 2)` frente a `r fmt(S(2)$adf$nivel$vc[["5%"]], 2)`: no rechaza. Sobre $\nabla\ln Z$: $\tau=$ `r fmt(S(2)$adf$d1$tau, 2)` frente a `r fmt(S(2)$adf$d1$vc[["5%"]], 2)`: rechaza. **$d=1$.**
-- **Constante.** $100\bar W=$ `r fmt(100 * S(2)$theta0$media, 2)` % semanal, $t=$ `r fmt(S(2)$theta0$t, 2)` ($p=$ `r fmt(S(2)$theta0$p, 3)`): **sin $\theta_0$**.
-:::
-::::
+```{r s2-escala, results='asis'}
+s <- S(2); a <- s$adf; v <- s$varianzas
+diap_escala(2,
+  sprintf("%d semanas. Lo que pesa: el \\textbf{crecimiento porcentual}, porque la capacidad se alquila por bloques de 4 semanas.", s$ficha$T),
+  list(
+    c("Escala", sprintf("Pendiente log--log %s: la dispersión crece con el nivel. Perfil con jacobiano: $\\hat\\lambda=%s$, IC 95\\,\\%% $[%s;\\ %s]$, que contiene el 0.",
+                        n(s$bloques$pendiente), fm(s$perfil$lambda_hat, 2), fm(s$perfil$ic[["inf"]], 2), fm(s$perfil$ic[["sup"]], 2)), "$\\lambda=0$ ($\\ln$)"),
+    c("Diferencias", sprintf("Varianza: $\\nabla\\ln Z$ %s frente a %s de $\\nabla^2$. ADF (%s, $k=%d$): $\\tau=%s>%s$, no rechaza; sobre $\\nabla\\ln Z$: $\\tau=%s<%s$, rechaza.",
+                             n(v$varianza[2], 5), n(v$varianza[3], 5), spec(a$nivel$tipo), a$nivel$k,
+                             fm(a$nivel$tau, 2), fm(a$nivel$vc[["5%"]], 2), fm(a$d1$tau, 2), fm(a$d1$vc[["5%"]], 2)), "$d=1$"),
+    c("Constante", sprintf("$100\\bar W=%s$\\,\\%% semanal, $t=%s$ ($p=%s$): no se distingue de cero.",
+                           fm(100 * s$theta0$media, 2), fm(s$theta0$t, 2), fm(s$theta0$p, 3)), "sin $\\theta_0$")),
+  "$100\\,\\nabla\\ln Z_t$ es la variación porcentual semanal del transbordo; el log estabiliza una incertidumbre que crece con el volumen.")
+```
 
 ## Serie 2 · Modelo elegido: `r S(2)$cfg$elegido`, y su validación
 
-:::: {.columns}
-::: {.column width="45%"}
-![](../figs/s2-residuos.png){width=100%}
-:::
-::: {.column width="55%"}
-```{r m2, results='asis'}
-cat(ecuacion(S(2)$elegido), "\n\n"); tabla(S(2)$elegido)
+```{r s2-modelo, results='asis'}
+s <- S(2); cr <- s$criterios
+dA <- cr$AIC_curso[cr$modelo == "ARIMA(0,1,1)"] - cr$AIC_curso[cr$modelo == s$cfg$elegido]
+diap_modelo(2,
+  c(sprintf("Raíz de $\\hat\\phi(B)$: módulo %s $>1$", n(modmin(2))), "Estacionario"),
+  c(sprintf("Propone %s por AICc: más parámetros, sin mejorar la validación", orden_txt(s$auto)), "Contraste"),
+  sprintf("$\\hat\\sigma_a\\approx %s$\\,\\%% semanal. El MA(1) queda a solo %s de AIC (equivalentes); se elige el AR(1) por tener el menor AIC y SBC.",
+          fm(100 * sqrt(s$elegido$sigma2), 1), n(dA, 2)))
 ```
-
-- **AIC / SBC** (muestra común): `r fmt(S(2)$criterios$AIC_curso[S(2)$criterios$modelo == S(2)$cfg$elegido], 2)` / `r fmt(S(2)$criterios$SBC_curso[S(2)$criterios$modelo == S(2)$cfg$elegido], 2)`; el MA(1) queda a menos de una unidad (equivalentes).
-- **Raíces:** módulo `r fmt(min(S(2)$raices$modulo), 2)` (>1: estacionaria en $\nabla\ln Z$).
-- **Ljung–Box** ($m=$ `r S(2)$lb$m`, `r S(2)$lb$gl` gl): $Q=$ `r fmt(S(2)$lb$Q, 2)`, $p=$ `r fmt(S(2)$lb$p, 3)`: `r pas(S(2)$lb$p)` $H_0$.
-- **Jarque–Bera:** $p=$ `r fmt(S(2)$jb$p, 3)`. **Sobreajuste:** $t$ del AR nuevo `r tt(S(2)$sobreajuste$ar_mas)` y del MA nuevo `r tt(S(2)$sobreajuste$ma_mas)`.
-:::
-::::
 
 ## Serie 3 · Profundidad mínima del canal (m): escala y orden de integración
 
-:::: {.columns}
-::: {.column width="48%"}
-![](../figs/s3-perfil-lambda.png){width=100%}
-:::
-::: {.column width="52%"}
-- **Escala.** Rango de `r fmt(S(3)$ficha$Minimo, 2)` a `r fmt(S(3)$ficha$Maximo, 2)` m: el perfil (recta + AR(1)) es casi plano, IC 95 % [`r fmt(S(3)$perfil$ic[["inf"]], 2)`; `r fmt(S(3)$perfil$ic[["sup"]], 2)`] (NA: sale de la rejilla). Se elige $\lambda=1$ (metros).
-- **Aparenta $d=1$:** $r_1$ de $Z$ es `r fmt(S(3)$varianzas$r1[1], 3)` y la varianza cae de `r fmt(S(3)$varianzas$varianza[1], 3)` a `r fmt(S(3)$varianzas$varianza[2], 5)` al diferenciar.
-- **Dickey y Fuller** (constante y tendencia, $k=$ `r S(3)$adf$nivel$k`): $\tau=$ `r fmt(S(3)$adf$nivel$tau, 2)` frente a `r fmt(S(3)$adf$nivel$vc[["5%"]], 2)`: **rechaza** la raíz unitaria. Estacionaria alrededor de una recta: $d=0$ con recta.
-- **Si se diferencia:** el ARIMA(1,1,1) tiene una raíz de $\hat\theta(B)$ de módulo `r fmt(min(raices_modelo(S(3)$sobrediff)$modulo[raices_modelo(S(3)$sobrediff)$polinomio == "theta(B)"]), 3)`: sobrediferenciación (el choque pasaría a ser permanente).
-:::
-::::
+```{r s3-escala, results='asis'}
+s <- S(3); a <- s$adf; v <- s$varianzas
+rs <- raices_modelo(s$sobrediff)
+diap_escala(3,
+  sprintf("%d meses. Lo que pesa: la \\textbf{pendiente} frente al umbral de 13,0 m y el dragado, que se contrata con 6 meses de anticipación.", s$ficha$T),
+  list(
+    c("Escala", sprintf("Rango %s a %s m. El perfil es casi plano: $\\hat\\lambda=%s$, IC 95\\,\\%% $[%s;\\ >3]$, que contiene el 1.",
+                        n(s$ficha$Minimo), n(s$ficha$Maximo), fm(s$perfil$lambda_hat, 2), fm(s$perfil$ic[["inf"]], 2)), "$\\lambda=1$"),
+    c("Diferencias", sprintf("\\emph{Parece} $d=1$: $r_1(Z)=%s$ y la varianza cae de %s a %s. Pero ADF (%s, $k=%d$): $\\tau=%s<%s$, \\textbf{rechaza} la raíz unitaria.",
+                             fm(v$r1[1], 3), n(v$varianza[1], 3), n(v$varianza[2], 5), spec(a$nivel$tipo), a$nivel$k,
+                             fm(a$nivel$tau, 2), fm(a$nivel$vc[["5%"]], 2)), "$d=0$ + recta"),
+    c("Si se diferencia", sprintf("El ARIMA(1,1,1) tiene una raíz de $\\hat\\theta(B)$ de módulo %s: la huella de una diferencia de más.",
+                                  n(min(rs$modulo[rs$polinomio == "theta(B)"]), 3)), "Descartado")),
+  "La profundidad es estacionaria alrededor de una recta de sedimentación: $W_t$ es la desviación en metros respecto a esa recta.")
+```
 
 ## Serie 3 · Modelo elegido: `r S(3)$cfg$elegido`, y su validación
 
-:::: {.columns}
-::: {.column width="45%"}
-![](../figs/s3-residuos.png){width=100%}
-:::
-::: {.column width="55%"}
-```{r m3, results='asis'}
-cat(ecuacion(S(3)$elegido), "\n\n"); tabla(S(3)$elegido)
+```{r s3-modelo, results='asis'}
+s <- S(3); tb <- s$elegido$coef
+b1 <- tb$estimado[tb$coef == "beta1"]; phi <- tb$estimado[tb$coef == "phi1"]
+diap_modelo(3,
+  c(sprintf("Raíz de $\\hat\\phi(B)$: módulo %s $>1$", n(modmin(3))), "Estacionario"),
+  c(sprintf("Propone %s (KPSS sobrediferencia); con $t$ como regresor, %s",
+            orden_txt(s$auto), orden_txt(s$auto_xreg)), "Contraste"),
+  sprintf("El canal pierde unos %s cm por año ($\\hat\\beta_1=%s$ m/mes); los choques son transitorios, con vida media de %s meses.",
+          fm(-1200 * b1, 1), fm(b1, 4), fm(log(0.5) / log(phi), 1)))
 ```
-
-- **AIC / SBC** (muestra común): `r fmt(S(3)$criterios$AIC_curso[S(3)$criterios$modelo == S(3)$cfg$elegido], 2)` / `r fmt(S(3)$criterios$SBC_curso[S(3)$criterios$modelo == S(3)$cfg$elegido], 2)`; mínimo en ambos criterios.
-- **Raíz de $\hat\phi(B)$:** módulo `r fmt(min(S(3)$raices$modulo), 2)` (>1: estacionaria alrededor de la recta).
-- **Ljung–Box** ($m=$ `r S(3)$lb$m`, `r S(3)$lb$gl` gl): $Q=$ `r fmt(S(3)$lb$Q, 2)`, $p=$ `r fmt(S(3)$lb$p, 3)`: `r pas(S(3)$lb$p)` $H_0$.
-- **Jarque–Bera:** $p=$ `r fmt(S(3)$jb$p, 3)`. **Sobreajuste:** $t$ del AR nuevo `r tt(S(3)$sobreajuste$ar_mas)` y del MA nuevo `r tt(S(3)$sobreajuste$ma_mas)`.
-:::
-::::
