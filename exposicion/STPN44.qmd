@@ -2,7 +2,9 @@
 title: "Trabajo 2 · Equipo STPN44"
 subtitle: "Escala, orden de integración y modelo ARIMA de tres series del puerto de Punta Garza"
 author: "Andrés Felipe Cadavid Sanguino · Samuel Cárdenas García"
-date: "Series de tiempo univariadas (3009297) · UNAL Medellín · 2026-II · 3 de diciembre de 2026"
+institute: "Series de tiempo univariadas (3009297) · UNAL Medellín · 2026-II"
+date: 2026-12-03
+date-format: "D [de] MMMM [de] YYYY"
 lang: es
 format:
   beamer:
