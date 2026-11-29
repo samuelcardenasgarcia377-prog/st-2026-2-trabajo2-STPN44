@@ -1,4 +1,4 @@
-https://github.com/COMPLETAR-USUARIO/st-2026-2-trabajo2-STPN44 — Equipo STPN44
+https://github.com/samuelcardenasgarcia377-prog/st-2026-2-trabajo2-STPN44 — Equipo STPN44
 
 # Trabajo 2 · Equipo STPN44 — Escala, orden de integración, identificación, estimación y validación de modelos ARIMA
 
@@ -8,7 +8,7 @@ Series de tiempo univariadas (3009297), UNAL Medellín, 2026-II. Prof. Juan Pabl
 
 | Integrante | Qué hizo |
 |---|---|
-| Andrés Felipe Cadavid Sanguino | COMPLETAR (por ejemplo: secciones 3 y 4 del informe, funciones de `R/01` y `R/02`, serie 1 y 2 en la exposición) |
+| Andrés Felipe Cadavid Sanguino | Revisión final del repositorio y del informe contra el enunciado; corrección de las verificaciones del bono que fallaban (`verificar_adf()` en `R/02` y `eacf_propia()` en `R/03`); actualización de la lectura de la EACF en 5a y 5b; fechas del informe y de las diapositivas; README; ejecución y render de cierre, `exposicion/STPN44.pdf` y etiqueta `v1.0` |
 | Samuel Cárdenas García | COMPLETAR (por ejemplo: secciones 5 a 7, funciones de `R/03` a `R/05`, README, serie 3 en la exposición) |
 
 > Reemplace el texto de arriba por lo que de verdad hizo cada uno; el historial de Git debe ser coherente con esta tabla.
@@ -18,19 +18,19 @@ Series de tiempo univariadas (3009297), UNAL Medellín, 2026-II. Prof. Juan Pabl
 | Archivo | Contenido | Autor |
 |---|---|---|
 | `datos/STPN44-serie-{1,2,3}.csv` | Las tres series, tal como se entregaron (no se modificó ninguna observación) | Profesor |
-| `R/00-lectura.R` | `leer_serie()`, ficha de la serie, formato numérico y gráfico de la serie | COMPLETAR |
-| `R/01-transformacion.R` | `boxcox_tr()`, `boxcox_inv()`, `perfil_lambda()` (con jacobiano), relación dispersión–nivel por bloques, gráficos | COMPLETAR |
-| `R/02-integracion.R` | Diferencias, tabla de varianzas y r1, Dickey y Fuller aumentada propia, valores críticos, prueba de θ0 | COMPLETAR |
-| `R/03-identificacion.R` | ACF y PACF con sus bandas, EACF propia | COMPLETAR |
-| `R/04-modelos.R` | `ajustar_modelo()`, `criterios()`, CSS propio con `optim()` | COMPLETAR |
-| `R/05-validacion.R` | Raíces, Ljung–Box propia, Jarque–Bera, prueba t, sobreajuste y el formato de seis elementos | COMPLETAR |
-| `analisis/correr-todo.R` | Carga `R/`, corre las tres series en orden, guarda figuras, resultados y `sesion-info.txt`, y rellena las tablas marcadas de este README | COMPLETAR |
-| `informe/informe.qmd`, `informe/informe.html` | Informe (fuente y renderizado) | COMPLETAR |
-| `exposicion/STPN44.qmd`, `exposicion/STPN44.pdf` | Siete diapositivas de la exposición (fuente y PDF) | COMPLETAR |
+| `R/00-lectura.R` | `leer_serie()`, ficha de la serie, formato numérico y gráfico de la serie | Samuel Cárdenas García |
+| `R/01-transformacion.R` | `boxcox_tr()`, `boxcox_inv()`, `perfil_lambda()` (con jacobiano), relación dispersión–nivel por bloques, gráficos | Samuel Cárdenas García |
+| `R/02-integracion.R` | Diferencias, tabla de varianzas y r1, Dickey y Fuller aumentada propia, valores críticos, prueba de θ0 | Samuel Cárdenas García; corrección de `verificar_adf()`: Andrés Felipe Cadavid Sanguino |
+| `R/03-identificacion.R` | ACF y PACF con sus bandas, EACF propia | Samuel Cárdenas García; reescritura de `eacf_propia()`: Andrés Felipe Cadavid Sanguino |
+| `R/04-modelos.R` | `ajustar_modelo()`, `criterios()`, CSS propio con `optim()` | Samuel Cárdenas García |
+| `R/05-validacion.R` | Raíces, Ljung–Box propia, Jarque–Bera, prueba t, sobreajuste y el formato de seis elementos | Samuel Cárdenas García |
+| `analisis/correr-todo.R` | Carga `R/`, corre las tres series en orden, guarda figuras, resultados y `sesion-info.txt`, y rellena las tablas marcadas de este README | Samuel Cárdenas García |
+| `informe/informe.qmd`, `informe/informe.html` | Informe (fuente y renderizado) | Samuel Cárdenas García; lectura de la EACF (5a, 5b), fecha y render final: Andrés Felipe Cadavid Sanguino |
+| `exposicion/STPN44.qmd`, `exposicion/STPN44.pdf` | Siete diapositivas de la exposición (fuente y PDF) | Samuel Cárdenas García (fuente); fecha de la portada y PDF: Andrés Felipe Cadavid Sanguino |
 | `figs/` | Figuras que produce `correr-todo.R` | (generado) |
 | `sesion-info.txt` | Salida de `sessionInfo()` de la máquina en la que se cerró la entrega | (generado) |
 
-**Archivos reutilizados del Trabajo 1 o de tareas.** COMPLETAR: si se reutilizó alguno, escribir aquí de quién es y qué se le cambió; si no se reutilizó ninguno, decirlo.
+**Archivos reutilizados del Trabajo 1 o de tareas.** Ninguno: todo el código y el texto de este repositorio se escribieron para el Trabajo 2.
 
 ## Cómo se corre
 
@@ -92,7 +92,7 @@ Una fila por cada función de paquete que interviene en una decisión del análi
 | `stats::AIC()`, `stats::BIC()` | AIC y BIC de R sobre la ML exacta | Solo como referencia, sobre candidatos estimados por ML exacta | Usan todos los residuos del modelo, no la muestra común de N residuos | Usarlos como regla de selección (la rúbrica exige la regla del curso sobre N residuos comunes) | Se muestran junto al AIC y SBC del curso en 6c |
 | `stats::Box.test()` | Verificación de la prueba de Ljung–Box propia | `type = "Ljung-Box"`, `lag = m`, `fitdf = p + q` | `type = "Box-Pierce"` y `fitdf = 0` por defecto: ambos cambian el resultado | Box–Pierce; `fitdf = 0` (grados de libertad m) | Q y valor p coinciden con `ljung_box_propia()` (Apéndice A) |
 | `urca::ur.df()` | Verificación de la Dickey y Fuller aumentada propia | `type = "none" / "drift" / "trend"`; `lags = k`; `selectlags = "Fixed"` | `lags = 1` por defecto | Usarla como implementación principal (el bono pide la propia) | τ coincide con `adf_propia()` a 1e-8 (Apéndice A) |
-| `TSA::eacf()` | Verificación de la tabla EACF propia | `ar.max = 7`, `ma.max = 13` | El umbral de los símbolos es 2/√(n − k − j) | Leer la EACF solo del paquete | Diferencia máxima entre tablas y fracción de símbolos iguales (Apéndice A) |
+| `TSA::eacf()` | Verificación de la tabla EACF propia | `ar.max = 7`, `ma.max = 13` | El umbral de los símbolos es 2/√(n − k − j − 1) | Leer la EACF solo del paquete | Diferencia máxima entre tablas y fracción de símbolos iguales (Apéndice A) |
 | `forecast::auto.arima()` | Selección automática de orden, solo como contraste después de la identificación propia | `seasonal = FALSE`, `stepwise = FALSE`, `approximation = FALSE`, `ic = "aicc"`; en la serie 3 también con `xreg = t` | `test = "kpss"` decide d; `stepwise = TRUE` y `approximation = TRUE` en series largas; `max.p = max.q = 5`; `allowdrift = allowmean = TRUE` | Tomar su orden como el modelo elegido (la rúbrica lo califica en cero) | Se compara con el modelo elegido y se explica la diferencia por la prueba KPSS y el AICc (6d) |
 | `forecast::arimaorder()` | Extrae (p, d, q) del objeto de `auto.arima()` | Ninguno | Ninguno | Leer el orden del texto impreso | Se imprime junto al modelo elegido en 6d |
 
