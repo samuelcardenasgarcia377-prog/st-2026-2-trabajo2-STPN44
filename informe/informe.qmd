@@ -2,7 +2,8 @@
 title: "Trabajo 2 · STPN44 — Escala, orden de integración, identificación, estimación y validación de modelos ARIMA"
 subtitle: "Series de tiempo univariadas (3009297) · UNAL Medellín · 2026-II"
 author: "Andrés Felipe Cadavid Sanguino y Samuel Cárdenas García"
-date: "29 de noviembre de 2026"
+date: 2026-11-29
+date-format: "D [de] MMMM [de] YYYY"
 lang: es
 format:
   html:
@@ -273,11 +274,11 @@ for (i in 1:3) {
   e <- S(i)$eacf
   M <- noquote(e$simbolos)
   df <- data.frame(AR = rownames(e$simbolos), e$simbolos, check.names = FALSE, row.names = NULL)
-  cat(kt(df, sprintf("Serie %d: tabla EACF (x: |r| > 2/√(n−k−j); o: dentro de la banda). Filas = orden AR, columnas = orden MA.", i), digits = 0))
+  cat(kt(df, sprintf("Serie %d: tabla EACF (x: |r| > 2/√(n−k−j−1); o: dentro de la banda). Filas = orden AR, columnas = orden MA.", i), digits = 0))
 }
 ```
 
-*Lectura.* **Serie 1:** en la EACF la fila AR0 tiene "x" en los dos primeros rezagos y luego "o": un vértice en (0,2), el patrón de un MA(2); la fila AR1 ya es casi toda "o", de modo que la EACF con $n=165$ tiene poca potencia para descartar un ARMA(1,1) o un AR(1) y los apoya cualquiera dentro del ruido. La ACF tiene dos rezagos significativos (1 y 2, con signos opuestos) y la PACF, tres (1, 2 y 3); los rezagos aislados altos de la ACF se atribuyen al azar de mirar `r S(1)$cfg$m_acf` rezagos a la vez. **Serie 2:** la ACF tiene un único rezago significativo (el 1, negativo) y la EACF, un vértice en (0,1); como el PACF cae ya en el rezago 2 y la fila AR1 de la EACF es toda "o", el AR(1) y el MA(1) son prácticamente indistinguibles con esta información (un MA(1) con $\theta_1=0{,}3$ tiene una PACF que decae como $-0{,}27,-0{,}08,\dots$, casi imperceptible con $n=207$). **Serie 3:** la PACF tiene un único rezago significativo (el 1) mientras la ACF decae gradualmente en forma de ondas amortiguadas, y la EACF muestra un vértice limpio en (1,0): un AR(1).
+*Lectura.* **Serie 1:** en la EACF la fila AR0 tiene "x" en los dos primeros rezagos y luego "o", y el triángulo de "o" que arranca en (0,2) se mantiene en las filas siguientes (la fila AR1 es "o" desde MA3, la AR2 también): un vértice en (0,2), el patrón de un MA(2). La fila AR1 tiene una "x" en MA2, de modo que la EACF no apoya un vértice en (1,1); el ARMA(1,1) se conserva solo como alternativa parsimoniosa para contrastarlo en la estimación y la validación. La ACF tiene dos rezagos significativos (1 y 2, con signos opuestos) y la PACF, tres (1, 2 y 3); los rezagos aislados altos de la ACF se atribuyen al azar de mirar `r S(1)$cfg$m_acf` rezagos a la vez. **Serie 2:** la ACF tiene un único rezago significativo (el 1, negativo) y la EACF, un vértice en (0,1); la fila AR1 de la EACF tiene "x" en MA0 y "o" desde MA1, así que la EACF señala el vértice (0,1), un MA(1), y no el (1,0) de un AR(1); pero como la PACF también cae ya en el rezago 2, el AR(1) y el MA(1) siguen siendo prácticamente indistinguibles con esta información (un MA(1) con $\theta_1=0{,}3$ tiene una PACF que decae como $-0{,}27,-0{,}08,\dots$, casi imperceptible con $n=207$). **Serie 3:** la PACF tiene un único rezago significativo (el 1) mientras la ACF decae gradualmente en forma de ondas amortiguadas, y la EACF muestra un vértice limpio en (1,0): un AR(1).
 
 ## 5(b) Candidatos y órdenes descartados
 
@@ -285,7 +286,7 @@ for (i in 1:3) {
 
 **Serie 1 — candidatos: ARIMA(0,1,2), ARIMA(3,1,0) y ARIMA(1,1,1).** El MA(2) es el candidato principal: ACF con dos rezagos significativos de signo opuesto que luego se anulan (corte tras 2) y vértice (0,2) en la EACF. El AR(3) defiende la lectura de la PACF (tres rezagos significativos y cierto decaimiento en la ACF) y el ARMA(1,1) es la explicación más parsimoniosa de una ACF y una PACF que ninguna de las dos se corta con nitidez. *Órdenes descartados:* el AR(1) y el MA(1) solos, porque la ACF y la PACF tienen más de un rezago significativo (y sus residuos fallan Ljung–Box, ver 7f); órdenes mayores (MA(3), AR(4), ARMA(2,1), ARMA(1,2)) quedan abiertos por la evidencia pero se descartan por parsimonia y porque el sobreajuste de la sección 7e no encuentra el coeficiente adicional significativo.
 
-**Serie 2 — candidatos: ARIMA(1,1,0), ARIMA(0,1,1) y ARIMA(1,1,1).** Un único rezago significativo y negativo en la ACF y en la PACF: se corta tras el rezago 1 (MA(1)) o decae rápido y casi no se ve (AR(1)). El ARMA(1,1) cubre la posibilidad de que ambos coeficientes importen, aunque la EACF no lo pide. *Descartados:* órdenes de dos o más coeficientes AR o MA, porque no hay rezagos significativos más allá del primero (sobreajuste en 7e).
+**Serie 2 — candidatos: ARIMA(1,1,0), ARIMA(0,1,1) y ARIMA(1,1,1).** Un único rezago significativo y negativo en la ACF y en la PACF: se corta tras el rezago 1 (MA(1)) o decae rápido y casi no se ve (AR(1)). La EACF favorece el vértice (0,1) del MA(1) y la PACF el corte del AR(1); se llevan los dos a la estimación. El ARMA(1,1) cubre la posibilidad de que ambos coeficientes importen, y es compatible con la fila AR1 de la EACF, que es "o" desde MA1. *Descartados:* órdenes de dos o más coeficientes AR o MA, porque no hay rezagos significativos más allá del primero (sobreajuste en 7e).
 
 **Serie 3 — candidatos: AR(1), AR(2) y ARMA(1,1), todos con recta.** La PACF se corta tras el rezago 1, la ACF decae y la EACF tiene vértice en (1,0): AR(1). Se agregan el AR(2) y el ARMA(1,1) como los vecinos naturales del vértice. *Descartado:* el MA(1) solo, porque no reproduce una ACF que decae en forma de ondas con el rezago 4 aún positivo (su residuo falla Ljung–Box); y los órdenes mayores por parsimonia (7e).
 
