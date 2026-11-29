@@ -51,14 +51,14 @@ quarto render exposicion/STPN44.qmd             # exposicion/STPN44.pdf
 Paquetes y versiones (los escribe `correr-todo.R`; el detalle completo está en `sesion-info.txt`):
 
 <!-- VERSIONES:INICIO -->
-- R 4.4.1; urca 1.3.4; TSA 1.3.1; forecast 9.0.2; knitr 1.51; rmarkdown 2.31.
+- R 4.6.1; urca 1.3.4; TSA 1.3.1; forecast 9.0.2; knitr 1.52; rmarkdown 2.32.
 
 <!-- VERSIONES:FIN -->
 
 Tiempo de ejecución:
 
 <!-- TIEMPO:INICIO -->
-- Tiempo de ejecucion observado de `analisis/correr-todo.R`: 44 segundos.
+- Tiempo de ejecucion observado de `analisis/correr-todo.R`: 7 segundos.
 
 <!-- TIEMPO:FIN -->
 
