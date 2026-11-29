@@ -9,9 +9,7 @@ Series de tiempo univariadas (3009297), UNAL Medellín, 2026-II. Prof. Juan Pabl
 | Integrante | Qué hizo |
 |---|---|
 | Andrés Felipe Cadavid Sanguino | Revisión final del repositorio y del informe contra el enunciado; corrección de las verificaciones del bono que fallaban (`verificar_adf()` en `R/02` y `eacf_propia()` en `R/03`); actualización de la lectura de la EACF en 5a y 5b; fechas del informe y de las diapositivas; README; ejecución y render de cierre, `exposicion/STPN44.pdf` y etiqueta `v1.0` |
-| Samuel Cárdenas García | COMPLETAR (por ejemplo: secciones 5 a 7, funciones de `R/03` a `R/05`, README, serie 3 en la exposición) |
-
-> Reemplace el texto de arriba por lo que de verdad hizo cada uno; el historial de Git debe ser coherente con esta tabla.
+| Samuel Cárdenas García | Estructura del repositorio y `.gitignore`; todo el código de `R/00` a `R/05` (lectura y fichas, Box–Cox y perfil de λ, Dickey y Fuller propia, ACF, PACF y EACF, `ajustar_modelo()` y CSS, validación); `analisis/correr-todo.R`; el informe (`informe.qmd`), las figuras y la fuente de las diapositivas (`STPN44.qmd`); primera versión del README y de la tabla de herramientas (con el apoyo descrito en la declaración de IA) |
 
 ## Qué contiene el repositorio
 
@@ -110,11 +108,11 @@ Cada pieza está escrita en R base y se verifica contra la función de paquete e
 
 ## Declaración de uso de IA
 
-Se usó un asistente de IA (Claude, de Anthropic) en la etapa final del trabajo. COMPLETAR con lo que de verdad ocurrió; la propuesta siguiente describe lo que hizo el asistente.
+Se usó un asistente de IA (Claude, de Anthropic) en la etapa final del trabajo. Las tres viñetas siguientes corresponden a la etapa de Samuel Cárdenas García (análisis, informe y diapositivas); la revisión final de Andrés Felipe Cadavid Sanguino se declara en la subsección del final.
 
 - **Lo que se pidió:** revisar el repositorio y el informe contra el enunciado, completar lo que faltaba (README, `.gitignore`, diapositivas y guía de entrega) y comprobar que las afirmaciones del texto del informe coincidieran con los datos.
 - **Lo que se recibió:** el borrador de este README y de la tabla de herramientas, el archivo de las diapositivas, cambios al código y al informe (el relleno automático de las tablas de este README, la sensibilidad del perfil de λ de la serie 2 al número de términos del jacobiano, una tabla con el Ljung–Box de los órdenes descartados y la corrección del texto sobre r1 de la segunda diferencia de la serie 1) y una réplica independiente en Python de fichas, varianzas, pruebas de Dickey y Fuller, estimaciones por máxima verosimilitud exacta, criterios de información y sobreajuste, usada solo para contrastar el texto.
-- **Lo que se verificó por cuenta propia:** COMPLETAR (por ejemplo: se corrió `correr-todo.R` y se renderizó el informe en una instalación limpia; se leyó cada argumento de la tabla de herramientas contra la ayuda de la función; cada integrante revisó que las cifras de las diapositivas fueran las del informe).
+- **Lo que se verificó por cuenta propia:** se corrió `analisis/correr-todo.R` completo (R 4.4.1, unos 44 segundos) y se renderizó `informe/informe.html` antes de la primera versión de la entrega; los bloques de verificación del bono quedaron en el Apéndice A del informe, donde la revisión final encontró y corrigió las dos piezas que no coincidían (ver la subsección siguiente).
 
 ### Revisión final (Andrés Felipe Cadavid Sanguino)
 
