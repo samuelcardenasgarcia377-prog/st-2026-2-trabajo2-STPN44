@@ -39,7 +39,7 @@ ecuacion <- function(m) {
   gz <- if (m$lambda == 0) "\\ln Z_t" else "Z_t"
   if (m$tendencia) {
     b0 <- tb$estimado[tb$coef == "beta0"]; b1 <- tb$estimado[tb$coef == "beta1"]
-    sprintf("$$%s=%s%s%s\\,t+W_t,\\quad (%s)W_t=(%s)a_t,\\quad \\hat\\sigma_a^2=%s$$",
+    sprintf("$$%s=%s%s%s\\,t+W_t,$$ $$(%s)W_t=(%s)a_t,\\quad \\hat\\sigma_a^2=%s$$",
             gz, fm(b0, 3), ifelse(b1 >= 0, "+", "-"), fm(abs(b1), 4), poli(phi), poli(th), fm(m$sigma2, 5))
   } else {
     sprintf("$$(%s)(1-B)%s=(%s)a_t,\\quad \\hat\\sigma_a^2=%s$$", poli(phi), gz, poli(th), fm(m$sigma2, 5))
