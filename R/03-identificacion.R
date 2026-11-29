@@ -34,11 +34,14 @@ tabla_acf_pacf <- function(x, m) {
 }
 
 # ---- EACF por regresiones iteradas (Tsay y Tiao, 1984) -------------------------
-# Para cada k (orden AR) y j (orden MA): se estiman los coeficientes AR de un
-# ARMA(k, j) con j regresiones MCO iteradas de z_t sobre z_{t-1..t-k} y los residuos
-# de la iteracion previa rezagados 1..j; con ellos se filtra la parte AR,
-# w_t = z_t - phi1 z_{t-1} - ... - phik z_{t-k}, y la entrada (k, j) es la ACF
-# muestral de w en el rezago j + 1. Simbolo "x" si |r| > 2 / sqrt(n - k - j).
+# Para cada orden AR k se corren regresiones MCO iteradas sobre z centrada:
+#   iteracion 0:  z_t sobre z_{t-1}, ..., z_{t-k}                  -> residuos e^(0)
+#   iteracion i:  z_t sobre z_{t-1}, ..., z_{t-k} y e^(i-1)_{t-1}, e^(i-2)_{t-2}, ...,
+#                 e^(0)_{t-i}   (el rezago h usa el residuo de la iteracion i - h)
+# Los coeficientes AR de la iteracion j + 1 filtran la serie,
+#   w_t = z_t - phi1 z_{t-1} - ... - phik z_{t-k},
+# y la entrada (k, j) es la ACF muestral de w en el rezago j + 1 (convencion de
+# Cryer y Chan, 2008, la misma de TSA::eacf). Simbolo "x" si |r| > 2 / sqrt(n - k - j - 1).
 eacf_propia <- function(z, ar.max = 7, ma.max = 13) {
   z <- z - mean(z); n <- length(z)
   rez <- function(x, h) c(rep(NA_real_, h), x[seq_len(length(x) - h)])
@@ -47,29 +50,24 @@ eacf_propia <- function(z, ar.max = 7, ma.max = 13) {
   S <- matrix("", ar.max + 1, ma.max + 1, dimnames = dimnames(M))
   for (k in 0:ar.max) {
     Lz <- if (k > 0) do.call(cbind, lapply(1:k, function(i) rez(z, i))) else NULL
-    e_prev <- NULL
-    for (j in 0:ma.max) {
-      if (j == 0) {
-        if (k == 0) { phi <- numeric(0); e_cur <- z }
-        else {
-          ok <- stats::complete.cases(Lz)
-          phi <- as.numeric(lm.fit(Lz[ok, , drop = FALSE], z[ok])$coefficients)
-          e_cur <- z - drop(Lz %*% phi)
-        }
-      } else {
-        Lm <- do.call(cbind, lapply(1:j, function(i) rez(e_prev, i)))
-        Xd <- cbind(Lz, Lm)
-        ok <- stats::complete.cases(Xd)
-        cf <- as.numeric(lm.fit(Xd[ok, , drop = FALSE], z[ok])$coefficients)
+    E <- list()                                   # E[[i + 1]]: residuos de la iteracion i
+    for (i in 0:(ma.max + 1)) {
+      X <- Lz
+      if (i > 0) X <- cbind(X, do.call(cbind, lapply(1:i, function(h) rez(E[[i - h + 1]], h))))
+      if (is.null(X)) { phi <- numeric(0); e <- z } else {
+        ok <- stats::complete.cases(X)
+        cf <- as.numeric(lm.fit(X[ok, , drop = FALSE], z[ok])$coefficients)
         phi <- if (k > 0) cf[1:k] else numeric(0)
-        e_cur <- rep(NA_real_, n); e_cur[ok] <- z[ok] - drop(Xd[ok, , drop = FALSE] %*% cf)
+        e <- rep(NA_real_, n); e[ok] <- z[ok] - drop(X[ok, , drop = FALSE] %*% cf)
       }
-      filt <- if (k > 0) z - drop(Lz %*% phi) else z
-      x <- filt[!is.na(filt)]
-      r <- acf(x, lag.max = j + 1, plot = FALSE)$acf[j + 2]
-      M[k + 1, j + 1] <- r
-      S[k + 1, j + 1] <- if (abs(r) > 2 / sqrt(n - k - j)) "x" else "o"
-      e_prev <- e_cur
+      E[[i + 1]] <- e
+      if (i >= 1) {                               # entrada (k, j) con j = i - 1
+        j <- i - 1
+        x <- if (k > 0) (z - drop(Lz %*% phi))[-(1:k)] else z
+        r <- acf(x, lag.max = j + 1, plot = FALSE)$acf[j + 2]
+        M[k + 1, j + 1] <- r
+        S[k + 1, j + 1] <- if (abs(r) > 2 / sqrt(n - k - j - 1)) "x" else "o"
+      }
     }
   }
   list(eacf = M, simbolos = S, n = n)
