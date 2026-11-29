@@ -107,7 +107,7 @@ verificar_adf <- function(y, tipo, k) {
   u <- urca::ur.df(y, type = tp, lags = k, selectlags = "Fixed")
   tau_urca <- u@teststat[1, 1]
   data.frame(tipo = tipo, rezagos = k, tau_propio = a$tau, tau_urca = unname(tau_urca),
-             coincide = isTRUE(all.equal(a$tau, unname(tau_urca), tolerance = 1e-8)))
+             coincide = isTRUE(all.equal(unname(a$tau), unname(tau_urca), tolerance = 1e-8)))
 }
 
 # ---- Prueba t de la media de la serie diferenciada (theta0) --------------------
